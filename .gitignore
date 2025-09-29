@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/ venv/ env/
+.ipynb_checkpoints/
+
+# Editors/OS
+.DS_Store
+.vscode/
+*.code-workspace
+
+# Build/logs
+dist/ build/ logs/ outputs/
+
+# Data/models/caches
+models/
+data/
+*.bin *.h5 *.msgpack *.safetensors *.pt *.onnx *.ckpt *.gguf *.ggml
+.mcache/ .cache/ .hf/ .huggingface/ .torch/ .nv/
+
+# Secrets
+.env
