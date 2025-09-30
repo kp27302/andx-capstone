@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+httpx
+pydantic
+pydantic-settings
+sqlalchemy>=2.0
+psycopg[binary]
+redis
+celery
+datasketch
+python-dotenv
+transformers>=4.44.0
+accelerate>=0.30.0
+torch>=2.2.0; platform_system!="Darwin" or platform_machine!="arm64"
