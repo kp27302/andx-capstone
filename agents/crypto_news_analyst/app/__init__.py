@@ -1,1 +1,3 @@
-# package marker
+"""
+Minimal Crypto Sentiment Agent
+"""
