@@ -344,6 +344,7 @@ class DeepSeekReasoningEngine:
         trend_analysis = market_data.get('trend_analysis', {})
         risk_assessment = market_data.get('risk_assessment', {})
         onchain_data = market_data.get('onchain_analytics', {})
+        core_pred = market_data.get('core_prediction', {})
         
         prompt = f"""You are an expert cryptocurrency trading analyst. Analyze the following comprehensive data for {coin} and provide a trading recommendation.
 
@@ -391,6 +392,13 @@ class DeepSeekReasoningEngine:
 - Risk Score: {risk_assessment.get('score', 0)}/5
 - Risk Factors: {', '.join(risk_assessment.get('factors', []))}
 
+=== CORE PREDICTION (Tier-2) ===
+- Technical Score: {core_pred.get('technical_score', 0.0)}
+- Sentiment Score: {core_pred.get('sentiment_score', 0.0)}
+- Weights: Technical={core_pred.get('weights', {}).get('technical', 0.0)}, Sentiment={core_pred.get('weights', {}).get('sentiment', 0.0)}
+- Hybrid Score: {core_pred.get('hybrid_score', 0.0)}
+- Probability Price Up (next horizon): {core_pred.get('prob_up', 0.5)}
+
 ANALYSIS REQUIREMENTS:
 1. PRIORITIZE news sentiment impact on market direction
 2. ANALYZE technical indicators for momentum confirmation
@@ -429,6 +437,55 @@ DECISION CRITERIA:
 Be conservative and prioritize capital preservation. Focus heavily on news sentiment impact."""
         
         return prompt
+
+    def veto_trade(self, coin: str, action: str, core_probability: float, news_sentiment: str, news_confidence: float, risk_level: str) -> Dict[str, Any]:
+        """LLM-based veto system. Returns {'veto': 'execute'|'veto', 'reasoning': str}."""
+        try:
+            prompt = f"""
+You are a risk officer. Given a proposed action, core model probability, and current news sentiment, decide whether to EXECUTE or VETO the trade.
+
+CONTEXT:
+- Coin: {coin}
+- Proposed Action: {action.upper()}
+- Core Probability Price Up: {core_probability:.3f}
+- News Sentiment: {news_sentiment} (confidence {news_confidence:.2f})
+- Risk Level: {risk_level}
+
+Rules:
+- If significant negative sentiment with decent confidence and action is BUY, prefer VETO.
+- If core probability < 0.55 for BUY or < 0.55 for SELL (directional opposite), prefer VETO.
+- If risk level is HIGH and probability < 0.65, prefer VETO.
+- Otherwise EXECUTE.
+
+Respond ONLY with JSON:
+{{
+  "veto": "execute" | "veto",
+  "reasoning": "<one-sentence rationale>"
+}}
+"""
+            inputs = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024).to(self.model.device)
+            with torch.no_grad():
+                outputs = self.model.generate(
+                    **inputs,
+                    max_new_tokens=120,
+                    do_sample=True,
+                    temperature=0.2,
+                    top_p=0.8,
+                    eos_token_id=self.tokenizer.eos_token_id
+                )
+            response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+
+            import re, json as _json
+            m = re.search(r'\{.*\}', response, re.DOTALL)
+            if m:
+                data = _json.loads(m.group())
+                v = str(data.get('veto', 'execute')).lower()
+                if v not in ['veto', 'execute']:
+                    v = 'execute'
+                return {"veto": v, "reasoning": data.get('reasoning', '')}
+            return {"veto": "execute", "reasoning": "No structured response; default execute"}
+        except Exception as e:
+            return {"veto": "execute", "reasoning": f"Veto check failed: {str(e)}"}
     
     def _parse_trading_decision(self, response: str) -> Dict[str, Any]:
         """Parse trading decision from DeepSeek response"""
@@ -559,14 +616,32 @@ class ExternalDataIntegrator:
             response = requests.get(f"{self.news_url}/sentiment?coin_type={coin}&time_range=24h", timeout=30)
             if response.status_code == 200:
                 data = response.json()
+                # New API returns aggregate sentiment + per-item data
+                aggregate = data.get("aggregate_sentiment", {})
+                results = data.get("data", [])
+
+                dominant = aggregate.get("dominant", "neutral")
+                avg_conf = float(aggregate.get("average_confidence", 0.0))
+
+                # Collect recent articles (news only)
+                articles = [r for r in results if r.get("type") == "news"]
+
+                # Aggregate reliability and novelty when available
+                def _avg(key: str) -> float:
+                    vals = [float(r.get(key, 0.0)) for r in results if r.get(key) is not None]
+                    return float(sum(vals) / len(vals)) if vals else 0.0
+
+                reliability_avg = _avg("reliability_score")
+                novelty_avg = _avg("novelty_score")
+
                 return {
-                    "sentiment": data.get("sentiment", "neutral"),
-                    "impact_score": data.get("confidence", 50) * 100,  # Convert to 0-100 scale
-                    "articles": data.get("sources", []),
+                    "sentiment": dominant,
+                    "impact_score": avg_conf * 100.0,
+                    "articles": articles,
                     "summary": f"News sentiment analysis for {coin}",
-                    "confidence": data.get("confidence", 0.5),
-                    "reliability_score": data.get("reliability_score", 0.5),
-                    "novelty_score": data.get("novelty_score", 0.5)
+                    "confidence": avg_conf,
+                    "reliability_score": reliability_avg,
+                    "novelty_score": novelty_avg,
                 }
             else:
                 print(f"❌ News analysis failed for {coin}: HTTP {response.status_code}")
@@ -613,10 +688,29 @@ class TradingAgent:
         
         # Get news analysis
         news_data = self.data_integrator.get_news_analysis(coin)
+
+        # Compute core Tier-2 prediction (technical + sentiment hybrid)
+        core_prediction = self._compute_core_prediction(market_data, news_data)
+        market_data["core_prediction"] = core_prediction
         
         # Use DeepSeek for reasoning
         decision = self.reasoning_engine.analyze_trading_opportunity(coin, market_data, news_data)
         
+        # LLM veto system (Tier-3)
+        veto = self.reasoning_engine.veto_trade(
+            coin=coin,
+            action=decision.get("decision", "hold"),
+            core_probability=core_prediction.get("prob_up", 0.5),
+            news_sentiment=news_data.get("sentiment", "neutral"),
+            news_confidence=news_data.get("confidence", 0.0),
+            risk_level=decision.get("risk_level", "medium"),
+        )
+        decision["llm_veto"] = veto
+        if veto.get("veto", "execute").lower() == "veto":
+            # Convert to HOLD with explicit veto reason
+            decision["decision"] = "hold"
+            decision["reasoning"] = f"VETO: {veto.get('reasoning', 'Risk agent vetoed the trade')}"
+
         # Add additional data
         decision.update({
             "coin": coin,
@@ -627,8 +721,11 @@ class TradingAgent:
         })
         
         # Calculate position size
-        position_size = self._calculate_position_size(decision)
+        position_size = self._calculate_position_size(decision, market_data)
         decision["position_size"] = position_size
+
+        # Add ATR-based stops/targets if missing
+        self._apply_atr_risk_controls(decision, market_data)
         
         # Store decision in database
         decision_id = self.db.insert_trading_decision(decision)
@@ -638,8 +735,8 @@ class TradingAgent:
         
         return decision
     
-    def _calculate_position_size(self, decision: Dict[str, Any]) -> float:
-        """Calculate position size based on confidence and risk"""
+    def _calculate_position_size(self, decision: Dict[str, Any], market_data: Dict[str, Any]) -> float:
+        """Calculate position size based on confidence, risk, and ATR-based sizing."""
         confidence = decision.get("confidence", 50)
         risk_level = decision.get("risk_level", "medium")
         
@@ -656,8 +753,96 @@ class TradingAgent:
             size_multiplier *= 0.5
         elif risk_level == "low":
             size_multiplier *= 1.5
-        
-        return min(size_multiplier, 0.2)  # Cap at 20% of portfolio
+
+        # ATR-based cap: ensure per-trade risk <= 1% portfolio
+        try:
+            indicators = (market_data or {}).get("technical_indicators", {})
+            atr = float(indicators.get("atr", 0.0))
+            price = float((market_data or {}).get("current_price", 0.0))
+            if atr > 0 and price > 0:
+                atr_multiplier = 2.0
+                stop_distance = atr_multiplier * atr
+                risk_fraction = 0.01
+                f_max_atr = (risk_fraction * price) / max(stop_distance, 1e-9)
+                size_multiplier = min(size_multiplier, f_max_atr)
+        except Exception:
+            pass
+
+        return min(max(size_multiplier, 0.0), 0.2)  # Cap at 20% of portfolio
+
+    def _apply_atr_risk_controls(self, decision: Dict[str, Any], market_data: Dict[str, Any]) -> None:
+        """Set ATR-based stop-loss and take-profit if not already present."""
+        try:
+            indicators = (market_data or {}).get("technical_indicators", {})
+            atr = float(indicators.get("atr", 0.0))
+            price = float((market_data or {}).get("current_price", 0.0))
+            if atr <= 0 or price <= 0:
+                return
+
+            atr_mult_sl = 2.0
+            atr_mult_tp = 3.0
+            action = decision.get("decision", "hold").lower()
+            if decision.get("stop_loss") is None or decision.get("take_profit") is None:
+                if action == "buy":
+                    decision.setdefault("stop_loss", round(price - atr_mult_sl * atr, 2))
+                    decision.setdefault("take_profit", round(price + atr_mult_tp * atr, 2))
+                elif action == "sell":
+                    decision.setdefault("stop_loss", round(price + atr_mult_sl * atr, 2))
+                    decision.setdefault("take_profit", round(price - atr_mult_tp * atr, 2))
+        except Exception:
+            return
+
+    def _map_sentiment_to_score(self, sentiment: str) -> float:
+        s = (sentiment or "").strip().lower()
+        if s == "positive" or s == "bullish":
+            return 1.0
+        if s == "negative" or s == "bearish":
+            return -1.0
+        return 0.0
+
+    def _compute_technical_score(self, market_data: Dict[str, Any]) -> float:
+        """Compute a bounded technical score in [-1, 1] from indicators."""
+        try:
+            indicators = (market_data or {}).get("technical_indicators", {})
+            rsi = float(indicators.get("rsi_14", 50.0))
+            sma20 = float(indicators.get("sma_20", 0.0))
+            sma50 = float(indicators.get("sma_50", 0.0))
+            macd_line = float(indicators.get("macd_line", 0.0)) if "macd_line" in indicators else float(indicators.get("macd", (0.0, 0.0, 0.0))[0])
+            macd_signal = float(indicators.get("macd_signal", 0.0)) if "macd_signal" in indicators else float(indicators.get("macd", (0.0, 0.0, 0.0))[1])
+
+            # RSI in [-1,1]
+            rsi_component = max(-1.0, min(1.0, (rsi - 50.0) / 50.0))
+
+            # SMA crossover
+            sma_component = 0.5 if sma20 > sma50 else -0.5
+
+            # MACD alignment
+            macd_component = 0.3 if macd_line > macd_signal else -0.3
+
+            raw = 0.6 * rsi_component + 0.25 * sma_component + 0.15 * macd_component
+            return max(-1.0, min(1.0, raw))
+        except Exception:
+            return 0.0
+
+    def _compute_core_prediction(self, market_data: Dict[str, Any], news_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Combine technical and sentiment into a Tier-2 probability signal."""
+        tech = self._compute_technical_score(market_data)
+        sent_score = self._map_sentiment_to_score(news_data.get("sentiment", "neutral"))
+
+        # Weight by sentiment confidence (scale 0-1 into 0.1..0.5 weight share)
+        sent_conf = float(news_data.get("confidence", 0.0))
+        w_sent = 0.3 + 0.2 * max(0.0, min(1.0, sent_conf))
+        w_tech = 1.0 - w_sent
+
+        hybrid = max(-1.0, min(1.0, w_tech * tech + w_sent * sent_score))
+        prob_up = 0.5 * (hybrid + 1.0)
+        return {
+            "technical_score": round(tech, 4),
+            "sentiment_score": round(sent_score, 4),
+            "weights": {"technical": round(w_tech, 3), "sentiment": round(w_sent, 3)},
+            "hybrid_score": round(hybrid, 4),
+            "prob_up": round(prob_up, 4),
+        }
     
     def auto_analyze_startup_coins(self) -> Dict[str, Any]:
         """Automatically analyze all startup coins and return summary"""
