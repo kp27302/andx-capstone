@@ -20,6 +20,7 @@ warnings.filterwarnings("ignore")
 # DeepSeek imports
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
+from ml_pattern_model import PatternModel
 
 # ==============================
 # CONFIGURATION
@@ -290,10 +291,10 @@ class DeepSeekReasoningEngine:
             print(f"❌ Failed to load DeepSeek model: {e}")
             raise
     
-    def analyze_trading_opportunity(self, coin: str, market_data: Dict, news_data: Dict) -> Dict[str, Any]:
+    def analyze_trading_opportunity(self, coin: str, market_data: Dict, news_data: Dict, ml_suggestion: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Use DeepSeek to analyze trading opportunity"""
         try:
-            prompt = self._build_trading_prompt(coin, market_data, news_data)
+            prompt = self._build_trading_prompt(coin, market_data, news_data, ml_suggestion)
             
             inputs = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=2048).to(self.model.device)
             with torch.no_grad():
@@ -325,7 +326,7 @@ class DeepSeekReasoningEngine:
                 "risk_level": "high"
             }
     
-    def _build_trading_prompt(self, coin: str, market_data: Dict, news_data: Dict) -> str:
+    def _build_trading_prompt(self, coin: str, market_data: Dict, news_data: Dict, ml_suggestion: Optional[Dict[str, Any]] = None) -> str:
         """Build comprehensive trading analysis prompt"""
         
         # Extract key market data
@@ -345,6 +346,24 @@ class DeepSeekReasoningEngine:
         risk_assessment = market_data.get('risk_assessment', {})
         onchain_data = market_data.get('onchain_analytics', {})
         
+        # Extract ML pattern model suggestion
+        ml_action = None
+        ml_conf = None
+        ml_strategies = []
+        ml_probs = {}
+        ml_top = []
+        if ml_suggestion:
+            ml_action = str(ml_suggestion.get('action', 'hold')).lower()
+            ml_conf = ml_suggestion.get('confidence', 50)
+            ml_strategies = ml_suggestion.get('recommended_strategies', [])
+            ml_probs = ml_suggestion.get('probabilities', {})
+            ml_top = ml_suggestion.get('top_features', []) or []
+
+        top_feats_text = ", ".join([
+            f"{name}:{value:.3f}" if isinstance(value, (int, float)) else str(name)
+            for name, value in (ml_top if isinstance(ml_top, list) else [])
+        ][:8])
+
         prompt = f"""You are an expert cryptocurrency trading analyst. Analyze the following comprehensive data for {coin} and provide a trading recommendation.
 
 === MARKET PRICE DATA ===
@@ -386,6 +405,13 @@ class DeepSeekReasoningEngine:
 - Network Health: {onchain_data.get('network_health', {}).get('health_score', 0):.1f}/100
 - Volume Spike: {onchain_data.get('whale_movements', {}).get('volume_spike', False)}
 
+=== ML PATTERN MODEL ===
+- Suggested Action: {(ml_action or 'hold').upper()}
+- Confidence: {(ml_conf or 50):.1f}%
+- Strategies: {', '.join(ml_strategies) if ml_strategies else 'n/a'}
+- Probabilities: {json.dumps(ml_probs)}
+- Top Features: {top_feats_text if top_feats_text else 'n/a'}
+
 === RISK ASSESSMENT ===
 - Risk Level: {risk_level.upper()}
 - Risk Score: {risk_assessment.get('score', 0)}/5
@@ -397,6 +423,7 @@ ANALYSIS REQUIREMENTS:
 3. CONSIDER on-chain metrics for institutional activity
 4. ASSESS risk-reward ratio based on volatility
 5. WEIGH market cap and volume for liquidity
+6. INCORPORATE the ML Pattern Model suggestion as a signal. If your final decision differs, justify why.
 
 Provide your trading recommendation in this exact JSON format:
 
@@ -601,6 +628,12 @@ class TradingAgent:
         self.data_integrator = ExternalDataIntegrator(MARKET_AGENT_URL, NEWS_AGENT_URL)
         self.portfolio_value = 100000  # Starting with $100k portfolio
         self.auto_analyze_coins = TRADING_PARAMS["auto_analyze_coins"]
+        # Initialize ML pattern model
+        try:
+            self.pattern_model = PatternModel(market_agent_url=MARKET_AGENT_URL, news_agent_url=NEWS_AGENT_URL)
+        except Exception as e:
+            print(f"⚠️ ML Pattern Model initialization failed: {e}")
+            self.pattern_model = None
     
     def analyze_and_decide(self, coin: str) -> Dict[str, Any]:
         """Main method to analyze and make trading decision"""
@@ -613,9 +646,24 @@ class TradingAgent:
         
         # Get news analysis
         news_data = self.data_integrator.get_news_analysis(coin)
-        
-        # Use DeepSeek for reasoning
-        decision = self.reasoning_engine.analyze_trading_opportunity(coin, market_data, news_data)
+        # Get ML pattern model suggestion
+        ml_suggestion = None
+        try:
+            if self.pattern_model is not None:
+                pred = self.pattern_model.predict(market_data, news_data)
+                ml_suggestion = {
+                    "action": pred.action,
+                    "confidence": pred.confidence,
+                    "probabilities": pred.probabilities,
+                    "recommended_strategies": pred.recommended_strategies,
+                    "top_features": pred.top_features,
+                }
+        except Exception as e:
+            print(f"⚠️ ML Pattern prediction failed: {e}")
+            ml_suggestion = None
+
+        # Use DeepSeek for reasoning, passing ML suggestion
+        decision = self.reasoning_engine.analyze_trading_opportunity(coin, market_data, news_data, ml_suggestion)
         
         # Add additional data
         decision.update({
@@ -625,6 +673,8 @@ class TradingAgent:
             "news_analysis": news_data,
             "news_sentiment": news_data.get("sentiment", "neutral")
         })
+        if ml_suggestion:
+            decision["ml_suggestion"] = ml_suggestion
         
         # Calculate position size
         position_size = self._calculate_position_size(decision)
@@ -915,6 +965,10 @@ class TradeExecution(BaseModel):
     amount: float
     price: float
 
+class TrainRequest(BaseModel):
+    coins: List[str]
+    days_list: Optional[List[int]] = None
+
 @app.get("/")
 async def root():
     return {"message": "Advanced Trading Agent", "version": "1.0.0"}
@@ -925,7 +979,8 @@ async def status():
         "status": "operational",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "supported_coins": TRADING_PARAMS["supported_coins"],
-        "model": "DeepSeek-R1-Distill-Llama-8B"
+        "model": "DeepSeek-R1-Distill-Llama-8B",
+        "ml_model_ready": getattr(trading_agent, "pattern_model", None) is not None and getattr(trading_agent.pattern_model, "is_ready", lambda: False)()
     }
 
 @app.get("/analyze/{coin}")
@@ -972,6 +1027,31 @@ async def get_performance():
         return performance
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/ml/train")
+async def ml_train(request: TrainRequest):
+    """Train the ML pattern model using Market and News agents as supervision"""
+    if getattr(trading_agent, "pattern_model", None) is None:
+        raise HTTPException(status_code=500, detail="Pattern model not initialized")
+    try:
+        result = trading_agent.pattern_model.train(request.coins, request.days_list)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/ml/status")
+async def ml_status():
+    """Get ML pattern model status"""
+    pm = getattr(trading_agent, "pattern_model", None)
+    if pm is None:
+        return {"initialized": False, "trained": False}
+    return {
+        "initialized": True,
+        "trained": pm.is_ready(),
+        "last_trained_at": pm.status.get("last_trained_at"),
+        "report": pm.status.get("report"),
+        "details": {k: v for k, v in pm.status.items() if k not in ("report",)},
+    }
 
 @app.get("/decisions/{coin}")
 async def get_coin_decisions(coin: str, limit: int = 10):
