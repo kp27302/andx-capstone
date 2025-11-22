@@ -2,7 +2,7 @@
 import requests
 import pandas as pd
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 import time
 import os
 from dotenv import load_dotenv

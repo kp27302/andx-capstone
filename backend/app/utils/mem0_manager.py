@@ -11,7 +11,15 @@ class Mem0Manager:
     
     def __init__(self):
         try:
-            self.memory = Memory.from_config({
+            mem0_api_key = os.getenv("MEM0_API_KEY")
+            if mem0_api_key:
+                # Ensure API key is set in environment for Mem0
+                os.environ["MEM0_API_KEY"] = mem0_api_key
+                print("✅ Mem0 API key found")
+            else:
+                print("⚠️ MEM0_API_KEY not found in environment variables")
+            
+            config = {
                 "vector_store": {
                     "provider": "chroma",
                     "config": {
@@ -23,10 +31,14 @@ class Mem0Manager:
                     "provider": "openai",
                     "config": {
                         "model": os.getenv("LLM_MODEL", "gpt-4"),
-                        "temperature": 0.7
+                        "temperature": 0.7,
+                        "api_key": os.getenv("OPENAI_API_KEY")
                     }
                 }
-            })
+            }
+            
+            # Initialize Memory (API key is read from environment)
+            self.memory = Memory.from_config(config)
             print("✅ Mem0 memory initialized")
         except Exception as e:
             print(f"⚠️ Error initializing Mem0: {e}")

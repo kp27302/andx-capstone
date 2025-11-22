@@ -21,7 +21,7 @@ class ReflectionAgent:
             future trading decisions.""",
             llm=llm,
             verbose=True,
-            allow_delegation=False
+            allow_delegation=True
         )
     
     @monitor.track_performance('reflection_agent_evaluate')

@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ANDX | Intelligence Layer</title>
+    
+    <!-- Fonts -->
+    <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&f[]=rajdhani@400,500,600,700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js for price charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-depth: #030304;
+            --bg-surface: #0a0a0c;
+            --bg-card: #111114;
+            --accent-primary: #00f0ff;
+            --accent-secondary: #ff2a6d;
+            --accent-tertiary: #05d5fa;
+            --text-primary: #f0f0f0;
+            --text-secondary: #888890;
+            --text-muted: #44444a;
+            --border-subtle: rgba(255, 255, 255, 0.05);
+            --border-focus: rgba(0, 240, 255, 0.3);
+            --font-display: 'Rajdhani', sans-serif;
+            --font-body: 'Satoshi', sans-serif;
+            --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        
+        body {
+            background-color: var(--bg-depth);
+            color: var(--text-primary);
+            font-family: var(--font-body);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(0, 240, 255, 0.03) 0%, transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(255, 42, 109, 0.03) 0%, transparent 25%);
+        }
+        
+        /* User Level Modal */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal-overlay.active {
+            display: flex;
+        }
+        
+        .modal {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 2rem;
+            max-width: 500px;
+            width: 90%;
+        }
+        
+        .modal h2 {
+            font-family: var(--font-display);
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: var(--accent-primary);
+        }
+        
+        .level-options {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-top: 1.5rem;
+        }
+        
+        .level-option {
+            padding: 1rem;
+            border: 2px solid var(--border-subtle);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .level-option:hover {
+            border-color: var(--accent-primary);
+            background: rgba(0, 240, 255, 0.05);
+        }
+        
+        .level-option.selected {
+            border-color: var(--accent-primary);
+            background: rgba(0, 240, 255, 0.1);
+        }
+        
+        .level-option h3 {
+            font-family: var(--font-display);
+            font-size: 1.1rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        .level-option p {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+        
+        /* Sidebar */
+        aside {
+            width: 300px;
+            background: var(--bg-surface);
+            border-right: 1px solid var(--border-subtle);
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            z-index: 10;
+        }
+        
+        .brand {
+            font-family: var(--font-display);
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            color: var(--text-primary);
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .brand span { color: var(--accent-primary); }
+        
+        .market-widget {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 1.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .market-widget::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 2px;
+            background: linear-gradient(90deg, var(--accent-primary), transparent);
+        }
+        
+        .widget-title {
+            font-family: var(--font-display);
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+            letter-spacing: 0.1em;
+        }
+        
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 0.5rem;
+        }
+        
+        .metric-label { font-size: 0.9rem; color: var(--text-secondary); }
+        .metric-value { font-family: var(--font-display); font-size: 1.2rem; font-weight: 600; }
+        .metric-value.up { color: var(--accent-primary); }
+        .metric-value.down { color: var(--accent-secondary); }
+        
+        .confidence-score {
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border-subtle);
+        }
+        
+        .confidence-bar {
+            width: 100%;
+            height: 8px;
+            background: var(--border-subtle);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 0.5rem;
+        }
+        
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-tertiary));
+            transition: width 0.5s ease;
+        }
+        
+        /* Main Chat Area */
+        main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+        
+        .chat-container {
+            flex: 1;
+            padding: 2rem 4rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            scroll-behavior: smooth;
+        }
+        
+        .chat-container::-webkit-scrollbar { width: 6px; }
+        .chat-container::-webkit-scrollbar-track { background: transparent; }
+        .chat-container::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 3px; }
+        
+        .message {
+            max-width: 80%;
+            opacity: 0;
+            transform: translateY(20px);
+            animation: reveal 0.6s var(--ease-out-expo) forwards;
+        }
+        
+        .message.user {
+            align-self: flex-end;
+            text-align: right;
+        }
+        
+        .message.bot {
+            align-self: flex-start;
+        }
+        
+        .bubble {
+            display: inline-block;
+            padding: 1rem 1.5rem;
+            border-radius: 16px;
+            font-size: 1rem;
+            line-height: 1.6;
+            position: relative;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+        }
+        
+        .message.user .bubble {
+            background: var(--accent-primary);
+            color: #000;
+            border-bottom-right-radius: 4px;
+            font-weight: 500;
+        }
+        
+        .message.bot .bubble {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-bottom-left-radius: 4px;
+            color: var(--text-primary);
+        }
+        
+        .message.bot .bubble::before {
+            content: 'ANDX';
+            position: absolute;
+            top: -1.2rem;
+            left: 0;
+            font-family: var(--font-display);
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            letter-spacing: 0.1em;
+        }
+        
+        .follow-up-questions {
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border-subtle);
+        }
+        
+        .follow-up-title {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+            font-family: var(--font-display);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .follow-up-btn {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            margin: 0.25rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            color: var(--text-primary);
+        }
+        
+        .follow-up-btn:hover {
+            border-color: var(--accent-primary);
+            background: rgba(0, 240, 255, 0.1);
+        }
+        
+        .chart-container {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: rgba(0,0,0,0.3);
+            border-radius: 8px;
+            border: 1px solid var(--border-subtle);
+        }
+        
+        .toon-block {
+            margin-top: 0.5rem;
+            background: rgba(0,0,0,0.3);
+            border-left: 2px solid var(--accent-secondary);
+            padding: 0.8rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            border-radius: 4px;
+        }
+        
+        .toon-key { color: var(--accent-tertiary); }
+        .toon-val { color: var(--text-primary); }
+        
+        @keyframes reveal {
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* Quick Action Buttons */
+        .quick-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            padding: 0 4rem;
+        }
+        
+        .quick-btn {
+            padding: 0.6rem 1.2rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            font-family: var(--font-display);
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        .quick-btn:hover {
+            border-color: var(--accent-primary);
+            background: rgba(0, 240, 255, 0.1);
+            transform: translateY(-2px);
+        }
+        
+        .quick-btn.active {
+            border-color: var(--accent-primary);
+            background: rgba(0, 240, 255, 0.15);
+        }
+        
+        /* Input Area */
+        .input-area {
+            padding: 2rem 4rem;
+            background: linear-gradient(to top, var(--bg-depth) 80%, transparent);
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        
+        .input-wrapper {
+            flex: 1;
+            position: relative;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 0.2rem;
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+        
+        .input-wrapper:focus-within {
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.1);
+        }
+        
+        input {
+            width: 100%;
+            background: transparent;
+            border: none;
+            padding: 1rem 1.5rem;
+            color: var(--text-primary);
+            font-family: var(--font-body);
+            font-size: 1rem;
+            outline: none;
+        }
+        
+        .input-row {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+        
+        button {
+            background: var(--accent-primary);
+            color: #000;
+            border: none;
+            border-radius: 10px;
+            padding: 0 1.5rem;
+            height: 50px;
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.2s ease, filter 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.1);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        .typing-indicator {
+            display: none;
+            gap: 0.3rem;
+            padding: 1rem;
+            align-self: flex-start;
+        }
+        
+        .dot {
+            width: 6px; height: 6px;
+            background: var(--accent-primary);
+            border-radius: 50%;
+            animation: bounce 1.4s infinite ease-in-out both;
+        }
+        
+        .dot:nth-child(1) { animation-delay: -0.32s; }
+        .dot:nth-child(2) { animation-delay: -0.16s; }
+        
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <!-- User Level Selection Modal -->
+    <div class="modal-overlay" id="levelModal">
+        <div class="modal">
+            <h2>Select Your Knowledge Level</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+                This helps me tailor my responses to your expertise level.
+            </p>
+            <div class="level-options">
+                <div class="level-option" data-level="beginner" onclick="selectLevel('beginner')">
+                    <h3>Beginner</h3>
+                    <p>New to cryptocurrency trading. I'll explain concepts simply with analogies.</p>
+                </div>
+                <div class="level-option" data-level="intermediate" onclick="selectLevel('intermediate')">
+                    <h3>Intermediate</h3>
+                    <p>Some trading experience. I'll provide technical details with explanations.</p>
+                </div>
+                <div class="level-option" data-level="expert" onclick="selectLevel('expert')">
+                    <h3>Expert</h3>
+                    <p>Advanced trader. I'll use technical terminology and discuss nuances.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <aside>
+        <div class="brand">ANDX <span>//</span> INTEL</div>
+        
+        <div class="market-widget">
+            <div class="widget-title">Market Pulse</div>
+            <div class="metric-row">
+                <span class="metric-label">BTC/USD</span>
+                <span class="metric-value up" id="btc-price">64,230.50</span>
+            </div>
+            <div class="metric-row">
+                <span class="metric-label">ETH/USD</span>
+                <span class="metric-value down" id="eth-price">3,450.20</span>
+            </div>
+            <div class="metric-row" style="margin-top: 1rem;">
+                <span class="metric-label">Sentiment</span>
+                <span class="metric-value" style="color: var(--text-primary); font-size: 1rem;" id="sentiment">Extreme Greed</span>
+            </div>
+            <div class="confidence-score" id="confidenceWidget" style="display: none;">
+                <div class="widget-title" style="margin-bottom: 0.5rem;">Recommendation Confidence</div>
+                <div style="font-size: 1.2rem; font-weight: 600; color: var(--accent-primary);" id="confidenceValue">--</div>
+                <div class="confidence-bar">
+                    <div class="confidence-fill" id="confidenceBar" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main>
+        <div class="quick-actions" id="quickActions">
+            <button class="quick-btn" onclick="quickAction('price_chart')">📈 Price Chart</button>
+            <button class="quick-btn" onclick="quickAction('recommendation')">💡 Recommendation</button>
+            <button class="quick-btn" onclick="quickAction('analysis')">🔍 Analysis</button>
+            <button class="quick-btn" onclick="quickAction('sentiment')">📊 Market Sentiment</button>
+            <button class="quick-btn" onclick="quickAction('tech_indicators')">⚙️ Tech Indicators</button>
+            <button class="quick-btn" onclick="quickAction('onchain_indicators')">🔗 On-Chain</button>
+        </div>
+
+        <div class="chat-container" id="chat-container">
+            <div class="message bot">
+                <div class="bubble">
+                    System Online. ANDX Intelligence Layer active.<br>
+                    Connected to Market, On-Chain, and Sentiment streams.<br>
+                    How can I assist you today?
+                </div>
+            </div>
+        </div>
+
+        <div class="typing-indicator" id="typing-indicator">
+            <div class="dot"></div>
+            <div class="dot"></div>
+            <div class="dot"></div>
+        </div>
+
+        <div class="input-area">
+            <div class="input-wrapper">
+                <input type="text" id="user-input" placeholder="Ask about market trends, strategies, or on-chain metrics..." autocomplete="off">
+            </div>
+            <div class="input-row">
+                <button onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let userLevel = localStorage.getItem('userLevel') || null;
+        let currentAsset = null;
+        let currentMode = null;
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const typingIndicator = document.getElementById('typing-indicator');
+        let priceChart = null;
+
+        // Show level selection modal if not set
+        if (!userLevel) {
+            document.getElementById('levelModal').classList.add('active');
+        }
+
+        function selectLevel(level) {
+            userLevel = level;
+            localStorage.setItem('userLevel', level);
+            document.getElementById('levelModal').classList.remove('active');
+            
+            // Store in mem0
+            fetch('/api/user/preferences', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ knowledge_level: level })
+            });
+            
+            addMessage(`Great! I'll adapt my responses to your ${level} level. How can I help you today?`, 'bot');
+        }
+
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        async function quickAction(action) {
+            if (!userLevel) {
+                document.getElementById('levelModal').classList.add('active');
+                return;
+            }
+            
+            currentMode = action;
+            
+            // Update button state
+            document.querySelectorAll('.quick-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            // Ask for asset if not set
+            if (!currentAsset) {
+                addMessage(`Which asset would you like ${action.replace('_', ' ')} for? (e.g., BTC, ETH)`, 'bot');
+                userInput.placeholder = "Enter asset symbol...";
+                return;
+            }
+            
+            await executeQuickAction(action, currentAsset);
+        }
+
+        async function executeQuickAction(action, asset) {
+            typingIndicator.style.display = 'flex';
+            
+            try {
+                const response = await fetch(`/api/${action}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        symbol: asset,
+                        user_level: userLevel 
+                    })
+                });
+                
+                const data = await response.json();
+                typingIndicator.style.display = 'none';
+                
+                if (action === 'price_chart' && data.chart_data) {
+                    displayChart(data.chart_data, asset);
+                } else {
+                    addMessage(data.response || data.message, 'bot', data);
+                    
+                    if (data.follow_up_questions) {
+                        displayFollowUpQuestions(data.follow_up_questions);
+                    }
+                    
+                    if (data.confidence && action === 'recommendation') {
+                        updateConfidenceScore(data.confidence);
+                    }
+                }
+            } catch (error) {
+                typingIndicator.style.display = 'none';
+                addMessage("Error processing request.", 'bot');
+            }
+        }
+
+        async function sendMessage() {
+            const text = userInput.value.trim();
+            if (!text) return;
+            
+            if (!userLevel) {
+                document.getElementById('levelModal').classList.add('active');
+                return;
+            }
+            
+            // Check if user is providing asset
+            if (currentMode && !currentAsset && /^(BTC|ETH|btc|eth)$/i.test(text)) {
+                currentAsset = text.toUpperCase();
+                userInput.placeholder = "Ask about market trends, strategies, or on-chain metrics...";
+                await executeQuickAction(currentMode, currentAsset);
+                userInput.value = '';
+                return;
+            }
+            
+            addMessage(text, 'user');
+            userInput.value = '';
+            typingIndicator.style.display = 'flex';
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        message: text,
+                        user_level: userLevel,
+                        asset: currentAsset
+                    })
+                });
+                
+                const data = await response.json();
+                typingIndicator.style.display = 'none';
+                
+                addMessage(data.response, 'bot', data.type === 'toon' ? data : null);
+                
+                if (data.follow_up_questions) {
+                    displayFollowUpQuestions(data.follow_up_questions);
+                }
+                
+                if (data.chart_data) {
+                    displayChart(data.chart_data, currentAsset || 'BTC');
+                }
+                
+            } catch (error) {
+                typingIndicator.style.display = 'none';
+                addMessage("Error connecting to ANDX Core.", 'bot');
+            }
+        }
+
+        function addMessage(text, sender, extraData = null) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${sender}`;
+            
+            let content = text;
+            
+            if (extraData && typeof extraData.response === 'object') {
+                content = formatToon(extraData.response);
+            }
+            
+            msgDiv.innerHTML = `<div class="bubble">${content}</div>`;
+            chatContainer.appendChild(msgDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function displayFollowUpQuestions(questions) {
+            const questionsDiv = document.createElement('div');
+            questionsDiv.className = 'follow-up-questions';
+            questionsDiv.innerHTML = `
+                <div class="follow-up-title">You might also ask:</div>
+                ${questions.map(q => `<span class="follow-up-btn" onclick="askQuestion('${q}')">${q}</span>`).join('')}
+            `;
+            
+            const lastMessage = chatContainer.lastElementChild;
+            if (lastMessage) {
+                lastMessage.querySelector('.bubble').appendChild(questionsDiv);
+            }
+        }
+
+        function askQuestion(question) {
+            userInput.value = question;
+            sendMessage();
+        }
+
+        function displayChart(chartData, asset) {
+            // Remove existing chart
+            if (priceChart) {
+                priceChart.destroy();
+            }
+            
+            const chartDiv = document.createElement('div');
+            chartDiv.className = 'chart-container';
+            chartDiv.innerHTML = `<canvas id="priceChart"></canvas>`;
+            
+            const lastMessage = chatContainer.lastElementChild;
+            if (lastMessage) {
+                lastMessage.querySelector('.bubble').appendChild(chartDiv);
+            }
+            
+            const ctx = document.getElementById('priceChart').getContext('2d');
+            priceChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartData.labels,
+                    datasets: [{
+                        label: `${asset} Price (24h)`,
+                        data: chartData.prices,
+                        borderColor: '#00f0ff',
+                        backgroundColor: 'rgba(0, 240, 255, 0.1)',
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: '#f0f0f0' } }
+                    },
+                    scales: {
+                        x: { ticks: { color: '#888890' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                        y: { ticks: { color: '#888890' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                    }
+                }
+            });
+        }
+
+        function updateConfidenceScore(confidence) {
+            document.getElementById('confidenceWidget').style.display = 'block';
+            document.getElementById('confidenceValue').textContent = `${confidence}%`;
+            document.getElementById('confidenceBar').style.width = `${confidence}%`;
+        }
+
+        function formatToon(data) {
+            let html = '<div style="margin-bottom:0.5rem">Analysis Complete:</div>';
+            for (const [key, value] of Object.entries(data)) {
+                html += `
+                    <div class="toon-block">
+                        <span class="toon-key">${key}:</span> <span class="toon-val">${value}</span>
+                    </div>
+                `;
+            }
+            return html;
+        }
+
+        // Poll Market Status
+        setInterval(async () => {
+            try {
+                const res = await fetch('/api/market_status');
+                const data = await res.json();
+                if(data.btc_price) {
+                    document.getElementById('btc-price').innerText = data.btc_price.toLocaleString('en-US', {minimumFractionDigits: 2});
+                    document.getElementById('eth-price').innerText = data.eth_price.toLocaleString('en-US', {minimumFractionDigits: 2});
+                    if(data.sentiment) {
+                        document.getElementById('sentiment').innerText = data.sentiment;
+                    }
+                }
+            } catch(e) {}
+        }, 5000);
+    </script>
+</body>
+</html>

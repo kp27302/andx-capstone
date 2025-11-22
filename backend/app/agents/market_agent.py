@@ -27,7 +27,7 @@ class MarketAgent:
             z-score normalization for stability.""",
             llm=llm,
             verbose=True,
-            allow_delegation=False
+            allow_delegation=True
         )
         self.client = LiveCoinWatchClient()
         self.validator = DataValidator()
@@ -55,8 +55,9 @@ class MarketAgent:
             end_date.isoformat()
         )
         cached = cache_manager.get(cache_key)
-        if cached:
-            return MarketAgentToken(**cached)
+        # Skip cache reconstruction for now - to_dict() doesn't preserve all data needed
+        # if cached:
+        #     return MarketAgentToken(**cached)
         
         # Fetch data
         print(f"📊 Fetching market data for {symbol} from {start_date.date()} to {end_date.date()}")
@@ -154,9 +155,8 @@ class MarketAgent:
         
         # Volume indicators
         if 'volume' in df.columns:
-            indicators['volume_sma'] = ta.volume.VolumeSMAIndicator(
-                df['close'], df['volume']
-            ).volume_sma()
+            # Calculate volume SMA manually
+            indicators['volume_sma'] = df['volume'].rolling(window=20).mean()
         
         return indicators
 

@@ -77,3 +77,4 @@ htmlcov/
 
 # Sandbox
 backend/sandbox/
+backend/llm-models/*/

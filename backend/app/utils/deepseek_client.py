@@ -6,13 +6,31 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Try to use local model first
+USE_LOCAL_DEEPSEEK = os.getenv("USE_LOCAL_LLM", "true").lower() == "true"
+
 class DeepSeekR1Client:
-    """Client for DeepSeek R1 8B model"""
+    """Client for DeepSeek R1 8B model - uses local model if available"""
     
     def __init__(self):
-        self.api_key = os.getenv("DEEPSEEK_API_KEY", "")
-        self.base_url = "https://api.deepseek.com/v1/chat/completions"
-        self.model = "deepseek-reasoner"  # R1 model
+        self.use_local = USE_LOCAL_DEEPSEEK
+        if self.use_local:
+            try:
+                from .local_llm_manager import get_local_llm_manager
+                self.manager = get_local_llm_manager()
+                # Load DeepSeek model
+                self.manager.load_model("deepseek-r1-8b")
+                self.model_name = "deepseek-r1-8b"
+                print("✅ Using local DeepSeek-R1-8B model")
+            except Exception as e:
+                print(f"⚠️  Failed to load local DeepSeek model: {e}")
+                print("   Falling back to API...")
+                self.use_local = False
+        
+        if not self.use_local:
+            self.api_key = os.getenv("DEEPSEEK_API_KEY", "")
+            self.base_url = "https://api.deepseek.com/v1/chat/completions"
+            self.model = "deepseek-reasoner"  # R1 model
     
     def analyze_agent_inputs(
         self,
@@ -51,8 +69,19 @@ class DeepSeekR1Client:
         4. Key factors influencing the decision
         """
         
-        response = self._call_api(prompt)
-        return response
+        if self.use_local:
+            # Use local model
+            response_text = self.manager.generate(
+                model_name=self.model_name,
+                prompt=prompt,
+                max_tokens=2048,
+                temperature=0.7
+            )
+            return {"choices": [{"message": {"content": response_text}}]}
+        else:
+            # Use API
+            response = self._call_api(prompt)
+            return response
     
     def chat(
         self,
@@ -70,8 +99,18 @@ class DeepSeekR1Client:
             {"role": "user", "content": user_message}
         ]
         
-        response = self._call_api(messages=messages)
-        return response.get('choices', [{}])[0].get('message', {}).get('content', '')
+        if self.use_local:
+            # Use local model
+            return self.manager.chat(
+                model_name=self.model_name,
+                messages=messages,
+                max_tokens=2048,
+                temperature=0.7
+            )
+        else:
+            # Use API
+            response = self._call_api(messages=messages)
+            return response.get('choices', [{}])[0].get('message', {}).get('content', '')
     
     def _get_system_prompt(self, user_level: str) -> str:
         """Get system prompt adapted to user level"""

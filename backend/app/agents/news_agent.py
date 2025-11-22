@@ -23,7 +23,7 @@ class NewsAgent:
             and analyze sentiment using FinBERT model to provide sentiment scores.""",
             llm=llm,
             verbose=True,
-            allow_delegation=False
+            allow_delegation=True
         )
         self.scraper = NewsScraper()
         self._load_finbert()
@@ -57,8 +57,9 @@ class NewsAgent:
             limit
         )
         cached = cache_manager.get(cache_key)
-        if cached:
-            return NewsAgentToken(**cached)
+        # Skip cache reconstruction - to_dict() doesn't preserve all data needed
+        # if cached:
+        #     return NewsAgentToken(**cached)
         
         print(f"📰 Collecting news for {symbol}...")
         

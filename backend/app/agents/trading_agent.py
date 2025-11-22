@@ -26,7 +26,7 @@ class TradingAgent:
             conditions in your recommendations.""",
             llm=llm,
             verbose=True,
-            allow_delegation=False
+            allow_delegation=True
         )
         self.deepseek_client = DeepSeekR1Client()
         self.risk_manager = RiskManager()
@@ -108,12 +108,18 @@ class TradingAgent:
     def _get_gru_prediction(self, gru_token, market_token) -> float:
         """Get prediction from GRU model"""
         try:
+            from app.models.gru_model import GRUModel
+            from app.config.settings import get_model_path
+            
             # Load model
-            checkpoint = torch.load(gru_token.model_path, map_location='cpu')
+            model_path = gru_token.model_path if isinstance(gru_token.model_path, str) else str(gru_token.model_path)
+            checkpoint = torch.load(model_path, map_location='cpu')
+            
             model = GRUModel(
                 input_size=checkpoint['input_size'],
-                hidden_size=checkpoint['hidden_size'],
-                num_layers=checkpoint['num_layers']
+                hidden_size=checkpoint.get('hidden_size', 128),
+                num_layers=checkpoint.get('num_layers', 2),
+                dropout=checkpoint.get('dropout', 0.2)
             )
             model.load_state_dict(checkpoint['model_state_dict'])
             model.eval()
@@ -125,6 +131,8 @@ class TradingAgent:
             
         except Exception as e:
             print(f"⚠️ Error loading GRU model: {e}")
+            import traceback
+            traceback.print_exc()
             return market_token.data['close'].iloc[-1]
     
     def _validate_with_xgboost(self, market_token, gru_prediction) -> Dict:

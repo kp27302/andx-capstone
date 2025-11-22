@@ -21,7 +21,7 @@ class OnChainAgent:
             help predict price movements based on blockchain fundamentals.""",
             llm=llm,
             verbose=True,
-            allow_delegation=False
+            allow_delegation=True
         )
         self.client = LiveCoinWatchClient()
         self.cache_prefix = 'onchain_data'
@@ -47,8 +47,9 @@ class OnChainAgent:
             end_date.isoformat()
         )
         cached = cache_manager.get(cache_key)
-        if cached:
-            return OnChainAgentToken(**cached)
+        # Skip cache reconstruction - to_dict() doesn't preserve all data needed
+        # if cached:
+        #     return OnChainAgentToken(**cached)
         
         print(f"⛓️ Fetching on-chain data for {symbol} from {start_date.date()} to {end_date.date()}")
         
