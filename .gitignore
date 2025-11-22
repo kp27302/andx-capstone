@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Python
 __pycache__/
 *.py[cod]
@@ -78,3 +79,27 @@ htmlcov/
 # Sandbox
 backend/sandbox/
 backend/llm-models/*/
+=======
+# Python
+__pycache__/
+*.pyc
+.venv/ venv/ env/
+.ipynb_checkpoints/
+
+# Editors/OS
+.DS_Store
+.vscode/
+*.code-workspace
+
+# Build/logs
+dist/ build/ logs/ outputs/
+
+# Data/models/caches
+models/
+data/
+*.bin *.h5 *.msgpack *.safetensors *.pt *.onnx *.ckpt *.gguf *.ggml
+.mcache/ .cache/ .hf/ .huggingface/ .torch/ .nv/
+
+# Secrets
+.env
+>>>>>>> baa6a4f0553fbe6af4d52e7ffe41baf86083bc4b
