@@ -125,7 +125,7 @@ class SkillsConfig:
             True if skills are available, False otherwise
         """
         if self._check_skills() and not force:
-            print(f"✅ Scientific skills already available at {self.skills_dir}")
+            print(f" Scientific skills already available at {self.skills_dir}")
             return True
         
         try:
@@ -138,7 +138,7 @@ class SkillsConfig:
             self.skills_available = True
             return True
         except Exception as e:
-            print(f"⚠️ Could not download scientific skills: {e}")
+            print(f"WARNING: Could not download scientific skills: {e}")
             print("  Continuing without scientific skills...")
             self.skills_available = False
             return False

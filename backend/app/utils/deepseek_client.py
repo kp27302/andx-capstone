@@ -7,30 +7,47 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Try to use local model first
-USE_LOCAL_DEEPSEEK = os.getenv("USE_LOCAL_LLM", "true").lower() == "true"
+# Default to False to prefer agent_config.llm (which uses vLLM Server)
+USE_LOCAL_DEEPSEEK = os.getenv("USE_LOCAL_DEEPSEEK", "false").lower() == "true"
 
 class DeepSeekR1Client:
     """Client for DeepSeek R1 8B model - uses local model if available"""
     
     def __init__(self):
         self.use_local = USE_LOCAL_DEEPSEEK
+        self.use_deepseek_model = False
+        # Default to fallback (agent_config.llm) which is configured for vLLM Server
+        self.fallback_to_llm = True 
+        
         if self.use_local:
             try:
                 from .local_llm_manager import get_local_llm_manager
                 self.manager = get_local_llm_manager()
-                # Load DeepSeek model
-                self.manager.load_model("deepseek-r1-8b")
-                self.model_name = "deepseek-r1-8b"
-                print("✅ Using local DeepSeek-R1-8B model")
+                # Try to load DeepSeek model
+                try:
+                    self.manager.load_model("deepseek-r1-8b")
+                    self.model_name = "deepseek-r1-8b"
+                    self.use_deepseek_model = True
+                    print(" Using local DeepSeek-R1-8B model")
+                except Exception as e:
+                    print(f"WARNING:  Failed to load local DeepSeek model: {e}")
+                    print("   Falling back to default local LLM...")
+                    # Use the default LLM from agent_config instead
+                    self.fallback_to_llm = True
+                    self.use_deepseek_model = False
             except Exception as e:
-                print(f"⚠️  Failed to load local DeepSeek model: {e}")
-                print("   Falling back to API...")
+                print(f"WARNING:  Failed to initialize local LLM manager: {e}")
                 self.use_local = False
         
-        if not self.use_local:
+        if not self.use_local and not self.fallback_to_llm:
+            # Only use API if local is disabled and we can't use fallback LLM
             self.api_key = os.getenv("DEEPSEEK_API_KEY", "")
-            self.base_url = "https://api.deepseek.com/v1/chat/completions"
-            self.model = "deepseek-reasoner"  # R1 model
+            if not self.api_key:
+                print("WARNING:  No DeepSeek API key found, falling back to default local LLM...")
+                self.fallback_to_llm = True
+            else:
+                self.base_url = "https://api.deepseek.com/v1/chat/completions"
+                self.model = "deepseek-reasoner"  # R1 model
     
     def analyze_agent_inputs(
         self,
@@ -69,8 +86,8 @@ class DeepSeekR1Client:
         4. Key factors influencing the decision
         """
         
-        if self.use_local:
-            # Use local model
+        if self.use_deepseek_model:
+            # Use local DeepSeek model
             response_text = self.manager.generate(
                 model_name=self.model_name,
                 prompt=prompt,
@@ -78,6 +95,14 @@ class DeepSeekR1Client:
                 temperature=0.7
             )
             return {"choices": [{"message": {"content": response_text}}]}
+        elif self.fallback_to_llm:
+            # Fall back to default local LLM from agent_config
+            from app.config.agent_config import llm
+            if llm:
+                response_text = llm.invoke(prompt)
+                return {"choices": [{"message": {"content": response_text.content if hasattr(response_text, 'content') else str(response_text)}}]}
+            else:
+                raise RuntimeError("No LLM available for fallback")
         else:
             # Use API
             response = self._call_api(prompt)
@@ -89,28 +114,23 @@ class DeepSeekR1Client:
         conversation_history: List[Dict],
         user_level: str = "intermediate"
     ) -> str:
-        """Chat interface with user level adaptation"""
+        """
+        Chat interface - redirects to Llama chat utility for general chat.
+        For agent operations, use analyze_agent_inputs() instead.
+        """
+        # Use Llama chat utility for general chat
+        from app.utils.chat_utility import get_chat_utility
+        chat_util = get_chat_utility()
         
-        system_prompt = self._get_system_prompt(user_level)
+        # Format conversation history for chat utility
+        context = []
+        for msg in conversation_history:
+            context.append({
+                "role": msg.get('role', 'user'),
+                "content": msg.get('content', '')
+            })
         
-        messages = [
-            {"role": "system", "content": system_prompt}
-        ] + conversation_history + [
-            {"role": "user", "content": user_message}
-        ]
-        
-        if self.use_local:
-            # Use local model
-            return self.manager.chat(
-                model_name=self.model_name,
-                messages=messages,
-                max_tokens=2048,
-                temperature=0.7
-            )
-        else:
-            # Use API
-            response = self._call_api(messages=messages)
-            return response.get('choices', [{}])[0].get('message', {}).get('content', '')
+        return chat_util.chat(user_message, context=context)
     
     def _get_system_prompt(self, user_level: str) -> str:
         """Get system prompt adapted to user level"""

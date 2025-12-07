@@ -46,32 +46,82 @@ export default function ChatInterface({ userLevel }: ChatInterfaceProps) {
     setInput('')
     setLoading(true)
 
+    // Create placeholder for assistant message
+    const assistantMessageId = (Date.now() + 1).toString()
+    setMessages(prev => [...prev, {
+      id: assistantMessageId,
+      role: 'assistant',
+      content: '',
+      timestamp: new Date()
+    }])
+
     try {
-      const response = await axios.post(
+      const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/chat`,
         {
-          message: input,
-          user_level: userLevel,
-          symbol: 'BTC'
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: input,
+            user_level: userLevel,
+            symbol: 'BTC', // Should be dynamic based on context
+            agent_type: 'market' // Defaulting to market agent for now
+          })
         }
       )
 
-      const assistantMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: response.data.response || 'No response received',
-        timestamp: new Date()
+      if (!response.ok) throw new Error(response.statusText)
+
+      const reader = response.body?.getReader()
+      const decoder = new TextDecoder()
+
+      if (!reader) return
+
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n\n')
+        buffer = lines.pop() || ''
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const event = JSON.parse(line.slice(6))
+
+              if (event.type === 'status') {
+                // Could show status updates here
+                continue
+              }
+
+              if (event.type === 'result') {
+                const data = event.data
+                setMessages(prev => prev.map(msg =>
+                  msg.id === assistantMessageId
+                    ? {
+                      ...msg,
+                      content: data.response,
+                      tradingData: data.sentiment_data // Store raw data here
+                    }
+                    : msg
+                ))
+              }
+            } catch (e) {
+              console.error('Error parsing SSE:', e)
+            }
+          }
+        }
       }
 
-      setMessages(prev => [...prev, assistantMessage])
     } catch (error: any) {
-      const errorMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: `Error: ${error.response?.data?.detail || error.message}`,
-        timestamp: new Date()
-      }
-      setMessages(prev => [...prev, errorMessage])
+      setMessages(prev => prev.map(msg =>
+        msg.id === assistantMessageId
+          ? { ...msg, content: `Error: ${error.message}` }
+          : msg
+      ))
     } finally {
       setLoading(false)
     }
@@ -87,29 +137,39 @@ export default function ChatInterface({ userLevel }: ChatInterfaceProps) {
             <p className="text-sm">Ask me about trading, market analysis, or get recommendations</p>
           </div>
         )}
-        
+
         {messages.map((message) => (
           <div
             key={message.id}
-            className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+            className={`flex flex-col ${message.role === 'user' ? 'items-end' : 'items-start'}`}
           >
             <div
-              className={`max-w-[80%] rounded-lg p-3 ${
-                message.role === 'user'
+              className={`max-w-[80%] rounded-lg p-3 ${message.role === 'user'
                   ? 'bg-blue-500 text-white'
                   : 'bg-gray-200 dark:bg-gray-800 text-gray-900 dark:text-white'
-              }`}
+                }`}
             >
               <p className="whitespace-pre-wrap">{message.content}</p>
-              {message.charts && (
-                <div className="mt-2">
-                  {/* Chart component would go here */}
-                </div>
-              )}
             </div>
+
+            {/* Raw Data Expander */}
+            {message.role === 'assistant' && message.tradingData && (
+              <div className="mt-2 max-w-[80%] w-full">
+                <details className="bg-gray-100 dark:bg-gray-900 rounded border border-gray-300 dark:border-gray-700">
+                  <summary className="cursor-pointer px-3 py-2 text-xs font-mono text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+                    View Raw Agent Data
+                  </summary>
+                  <div className="p-3 overflow-x-auto">
+                    <pre className="text-xs font-mono text-green-600 dark:text-green-400">
+                      {JSON.stringify(message.tradingData, null, 2)}
+                    </pre>
+                  </div>
+                </details>
+              </div>
+            )}
           </div>
         ))}
-        
+
         {loading && (
           <div className="flex justify-start">
             <div className="bg-gray-200 dark:bg-gray-800 rounded-lg p-3">
@@ -117,7 +177,7 @@ export default function ChatInterface({ userLevel }: ChatInterfaceProps) {
             </div>
           </div>
         )}
-        
+
         <div ref={messagesEndRef} />
       </div>
 

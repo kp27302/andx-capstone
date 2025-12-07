@@ -98,3 +98,4 @@ backend/llm-models/*/
 
 # Secrets
 .env
+.env

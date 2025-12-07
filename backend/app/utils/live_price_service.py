@@ -49,12 +49,12 @@ class LivePriceService:
                         json.dumps(price_data)
                     )
                 except Exception as e:
-                    print(f"⚠️ Redis store error: {e}")
+                    print(f"WARNING: Redis store error: {e}")
             
             return price_data
             
         except Exception as e:
-            print(f"❌ Error fetching live price for {symbol}: {e}")
+            print(f"ERROR: Error fetching live price for {symbol}: {e}")
             # Return cached price if available
             return self.get_cached_price(symbol) or {
                 'symbol': symbol,
@@ -74,7 +74,7 @@ class LivePriceService:
             if cached:
                 return json.loads(cached.decode('utf-8'))
         except Exception as e:
-            print(f"⚠️ Redis get error: {e}")
+            print(f"WARNING: Redis get error: {e}")
         
         return None
     
@@ -117,7 +117,7 @@ class LivePriceService:
                 json.dumps(history)
             )
         except Exception as e:
-            print(f"⚠️ Error storing price history: {e}")
+            print(f"WARNING: Error storing price history: {e}")
     
     async def get_price_history(self, symbol: str, hours: int = 24) -> List[Dict]:
         """Get price history for a symbol"""
@@ -136,7 +136,7 @@ class LivePriceService:
                     if datetime.fromisoformat(h['timestamp']) >= cutoff
                 ]
         except Exception as e:
-            print(f"⚠️ Error getting price history: {e}")
+            print(f"WARNING: Error getting price history: {e}")
         
         return []
     
@@ -151,10 +151,10 @@ class LivePriceService:
                 for symbol, price_data in prices.items():
                     await self.store_price_history(symbol, price_data)
                 
-                print(f"✅ Updated {len(prices)} prices")
+                print(f" Updated {len(prices)} prices")
                 
             except Exception as e:
-                print(f"❌ Error in continuous price update: {e}")
+                print(f"ERROR: Error in continuous price update: {e}")
             
             await asyncio.sleep(interval)
     

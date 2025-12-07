@@ -5,19 +5,21 @@ from typing import Tuple
 class DataConfig:
     """Configuration for data collection and model training"""
     
-    # Available Data Range (Jan 1 - Oct 31, 2025)
+    # Available Data Range (Jan 1 - Nov 10, 2025)
     DATA_START_DATE = datetime(2025, 1, 1, 0, 0, 0)
-    DATA_END_DATE = datetime(2025, 10, 31, 23, 59, 59)
+    DATA_END_DATE = datetime(2025, 11, 10, 23, 59, 59)
     
-    # Training Split (70% / 15% / 15%)
+    # Training Split: Months 1-7 (Jan 1 - Jul 31)
     TRAINING_START_DATE = datetime(2025, 1, 1, 0, 0, 0)
-    TRAINING_END_DATE = datetime(2025, 8, 10, 23, 59, 59)
+    TRAINING_END_DATE = datetime(2025, 7, 31, 23, 59, 59)
     
-    VALIDATION_START_DATE = datetime(2025, 8, 11, 0, 0, 0)
-    VALIDATION_END_DATE = datetime(2025, 9, 20, 23, 59, 59)
+    # Validation Split: Aug 1 - Sep 30 (for early stopping during training)
+    VALIDATION_START_DATE = datetime(2025, 8, 1, 0, 0, 0)
+    VALIDATION_END_DATE = datetime(2025, 9, 30, 23, 59, 59)
     
-    TEST_START_DATE = datetime(2025, 9, 21, 0, 0, 0)
-    TEST_END_DATE = datetime(2025, 10, 31, 23, 59, 59)
+    # Test Split: Aug 1 - Nov 10 (full test period as requested)
+    TEST_START_DATE = datetime(2025, 8, 1, 0, 0, 0)
+    TEST_END_DATE = datetime(2025, 11, 10, 23, 59, 59)
     
     @classmethod
     def get_collection_range(cls) -> Tuple[datetime, datetime]:

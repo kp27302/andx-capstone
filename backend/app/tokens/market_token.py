@@ -14,6 +14,8 @@ class MarketAgentToken(BaseToken):
         indicators: Dict[str, pd.Series],
         preprocessing_applied: List[str],
         validation_result: Dict,
+        feature_analysis: Dict = None,
+        analytical_insights: Dict = None,
         timestamp: datetime = None
     ):
         super().__init__("MarketAgent", timestamp)
@@ -22,6 +24,8 @@ class MarketAgentToken(BaseToken):
         self.indicators = indicators
         self.preprocessing_applied = preprocessing_applied
         self.validation_result = validation_result
+        self.feature_analysis = feature_analysis or {}
+        self.analytical_insights = analytical_insights or {}
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for TOON encoding"""
@@ -44,6 +48,13 @@ class MarketAgentToken(BaseToken):
                 'issues_count': len(self.validation_result.get('issues', [])),
                 'warnings_count': len(self.validation_result.get('warnings', []))
             },
+            'feature_analysis': {
+                'top_features': self.analytical_insights.get('top_features', []),
+                'recommended_features': self.feature_analysis.get('recommended_features', []),
+                'market_regime': self.analytical_insights.get('market_regime', 'unknown'),
+                'trend_assessment': self.analytical_insights.get('trend_assessment', 'unknown')
+            },
+            'analytical_insights': self.analytical_insights,
             'sample_data': self._get_sample_data()
         }
         return data_dict

@@ -3,26 +3,49 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 0, 0, 0;
-  --background-start-rgb: 214, 219, 220;
-  --background-end-rgb: 255, 255, 255;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --foreground-rgb: 255, 255, 255;
-    --background-start-rgb: 0, 0, 0;
-    --background-end-rgb: 0, 0, 0;
-  }
+  /* Palette: Obsidian / Electric Teal / Signal Orange */
+  --bg-depth: #030304;
+  --bg-surface: #0a0a0c;
+  --bg-card: #111114;
+  
+  --accent-primary: #00f0ff; /* Electric Cyan */
+  --accent-secondary: #ff2a6d; /* Neon Red/Pink */
+  --accent-tertiary: #05d5fa;
+  
+  --text-primary: #f0f0f0;
+  --text-secondary: #888890;
+  --text-muted: #44444a;
+  
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-focus: rgba(0, 240, 255, 0.3);
+  
+  --font-display: 'Rajdhani', sans-serif;
+  --font-body: 'Satoshi', sans-serif;
+  
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-      to bottom,
-      transparent,
-      rgb(var(--background-end-rgb))
-    )
-    rgb(var(--background-start-rgb));
+  background-color: var(--bg-depth);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  height: 100vh;
+  overflow: hidden;
+  background-image: 
+      radial-gradient(circle at 15% 50%, rgba(0, 240, 255, 0.03) 0%, transparent 25%),
+      radial-gradient(circle at 85% 30%, rgba(255, 42, 109, 0.03) 0%, transparent 25%);
 }
 
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 3px; }
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+  .font-body {
+    font-family: var(--font-body);
+  }
+}

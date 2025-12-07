@@ -1,19 +1,21 @@
 """FastAPI application entry point"""
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 from datetime import datetime
 import asyncio
 import os
+import json
 from app.agents.market_agent import MarketAgent
 from app.agents.onchain_agent import OnChainAgent
 from app.agents.news_agent import NewsAgent
-from app.agents.gru_training_agent import GRUTrainingAgent
+# from app.agents.gru_training_agent import GRUTrainingAgent
 from app.agents.trading_agent import TradingAgent
-from app.agents.reflection_agent import ReflectionAgent
+# from app.agents.reflection_agent import ReflectionAgent
+from app.agents.learn_chat_agent import LearnChatAgent
 from app.utils.task_queue import TaskQueue
 from app.utils.monitoring import monitor
 from app.utils.parquet_storage import ParquetStorage
@@ -21,6 +23,7 @@ from app.utils.mem0_manager import Mem0Manager
 from app.utils.live_price_service import live_price_service
 from app.utils.cache import cache_manager
 from app.config.data_config import DataConfig
+from app.api.price_endpoints import router as price_router
 from contextlib import asynccontextmanager
 import pandas as pd
 import numpy as np
@@ -30,7 +33,7 @@ import asyncio
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events"""
     # Startup
-    print("🚀 Starting ANDX Intelligence Layer...")
+    print("Starting ANDX Intelligence Layer...")
     
     # Start continuous live price updates for BTC and ETH
     task = asyncio.create_task(
@@ -39,18 +42,18 @@ async def lifespan(app: FastAPI):
             interval=60  # Update every 60 seconds
         )
     )
-    print("✅ Live price update service started (updates every 60s)")
+    print("Live price update service started (updates every 60s)")
     
     yield
     
     # Shutdown
-    print("🛑 Shutting down...")
+    print("Shutting down...")
     task.cancel()
     try:
         await task
     except asyncio.CancelledError:
         pass
-    print("✅ Shutdown complete")
+    print("Shutdown complete")
 
 app = FastAPI(
     title="ANDX Intelligence Layer API",
@@ -73,11 +76,46 @@ static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
+# Include price endpoints for frontend/chat UI
+app.include_router(price_router)
+
+# Include XP endpoints
+from app.api.xp_endpoints import router as xp_router
+app.include_router(xp_router)
+
 # Request models
 class ChatRequest(BaseModel):
     message: str
     user_level: str = "intermediate"
     symbol: Optional[str] = "BTC"
+    agent_type: Optional[str] = "general_chat"  # market_agent, news_agent, onchain_agent, trading_agent, learn_agent, general_chat
+    user_id: Optional[str] = None  # For conversation tracking
+
+
+class FlashcardRequest(BaseModel):
+    topic: str
+    user_level: str = "intermediate"
+    count: int = 5
+    user_id: Optional[str] = None
+
+
+class QuizRequest(BaseModel):
+    topic: str
+    user_level: str = "intermediate"
+    question_count: int = 3
+    user_id: Optional[str] = None
+
+
+class QuizSubmitRequest(BaseModel):
+    quiz_data: Dict
+    answers: Dict[int, str]
+    user_id: Optional[str] = None
+
+
+class BacktestRequest(BaseModel):
+    asset: str = "BTC"  # BTC or ETH
+    timeframe: str = "24h"  # 8h or 24h
+    days: int = 7  # 1-30 days of data
 
 class TradingRequest(BaseModel):
     symbol: str
@@ -88,20 +126,29 @@ class TradingRequest(BaseModel):
 market_agent = MarketAgent()
 onchain_agent = OnChainAgent()
 news_agent = NewsAgent()
-gru_training_agent = GRUTrainingAgent()
+# gru_training_agent = GRUTrainingAgent()
 trading_agent = TradingAgent()
-reflection_agent = ReflectionAgent()
+# reflection_agent = ReflectionAgent()
+learn_chat_agent = LearnChatAgent()
 task_queue = TaskQueue()
 parquet_storage = ParquetStorage()
 mem0_manager = Mem0Manager()
 
+# Conversation history storage (in-memory)
+# Key: user_id, Value: List of {"role": "user"/"assistant", "content": "...", "timestamp": "..."}
+conversation_history: Dict[str, List[Dict]] = {}
+MAX_CONVERSATION_HISTORY = 10  # Keep last 10 messages per user
+
 @app.get("/")
 async def root():
-    """Serve the frontend HTML"""
-    static_file = os.path.join(os.path.dirname(__file__), "static", "index.html")
-    if os.path.exists(static_file):
-        return FileResponse(static_file)
-    return {"message": "ANDX Intelligence Layer API", "version": "0.1.0"}
+    """Root endpoint"""
+    return {
+        "message": "ANDX Intelligence Layer API",
+        "version": "0.1.0",
+        "status": "running",
+        "frontend_url": "http://localhost:3000",
+        "docs_url": "http://localhost:8000/docs"
+    }
 
 @app.get("/health")
 async def health_check():
@@ -109,28 +156,6 @@ async def health_check():
     health = monitor.health_check()
     return health
 
-@app.get("/api/data-config")
-async def get_data_config():
-    """Get data configuration"""
-    return {
-        "data_range": {
-            "start": DataConfig.DATA_START_DATE.isoformat(),
-            "end": DataConfig.DATA_END_DATE.isoformat()
-        },
-        "splits": DataConfig.get_split_percentages(),
-        "training_range": {
-            "start": DataConfig.TRAINING_START_DATE.isoformat(),
-            "end": DataConfig.TRAINING_END_DATE.isoformat()
-        },
-        "validation_range": {
-            "start": DataConfig.VALIDATION_START_DATE.isoformat(),
-            "end": DataConfig.VALIDATION_END_DATE.isoformat()
-        },
-        "test_range": {
-            "start": DataConfig.TEST_START_DATE.isoformat(),
-            "end": DataConfig.TEST_END_DATE.isoformat()
-        }
-    }
 
 def _limit_response_length(text: str, max_length: int = 500) -> str:
     """Limit response to readable length"""
@@ -142,6 +167,73 @@ def _limit_response_length(text: str, max_length: int = 500) -> str:
     if last_period > max_length * 0.7:  # If period is reasonably close
         return truncated[:last_period + 1]
     return truncated + "..."
+
+def _get_conversation_context(user_id: str, limit: int = 5) -> List[Dict]:
+    """Get recent conversation history for a user"""
+    if user_id not in conversation_history:
+        return []
+    history = conversation_history[user_id]
+    return history[-limit:] if len(history) > limit else history
+
+def _add_to_conversation_history(user_id: str, role: str, content: str):
+    """Add message to conversation history"""
+    if user_id not in conversation_history:
+        conversation_history[user_id] = []
+    
+    conversation_history[user_id].append({
+        "role": role,
+        "content": content,
+        "timestamp": datetime.now().isoformat()
+    })
+    
+    # Keep only last MAX_CONVERSATION_HISTORY messages
+    if len(conversation_history[user_id]) > MAX_CONVERSATION_HISTORY:
+        conversation_history[user_id] = conversation_history[user_id][-MAX_CONVERSATION_HISTORY:]
+
+def _extract_symbol_from_message(message: str) -> Optional[str]:
+    """Extract cryptocurrency symbol from user message"""
+    message_upper = message.upper()
+    
+    # Check for common symbol patterns
+    if ' ETH ' in message_upper or message_upper.startswith('ETH ') or message_upper.endswith(' ETH') or 'ETHEREUM' in message_upper:
+        return "ETH"
+    elif ' BTC ' in message_upper or message_upper.startswith('BTC ') or message_upper.endswith(' BTC') or 'BITCOIN' in message_upper:
+        return "BTC"
+    elif ' BNB ' in message_upper or message_upper.startswith('BNB ') or 'BINANCE' in message_upper:
+        return "BNB"
+    elif ' SOL ' in message_upper or message_upper.startswith('SOL ') or 'SOLANA' in message_upper:
+        return "SOL"
+    elif ' ADA ' in message_upper or message_upper.startswith('ADA ') or 'CARDANO' in message_upper:
+        return "ADA"
+    elif ' XRP ' in message_upper or message_upper.startswith('XRP '):
+        return "XRP"
+    elif ' DOGE ' in message_upper or message_upper.startswith('DOGE ') or 'DOGECOIN' in message_upper:
+        return "DOGE"
+    
+    return None
+
+def _format_context_for_agent(memories: List[Dict], conversation_history: List[Dict]) -> str:
+    """Format memories and conversation history into context string for agent"""
+    context_parts = []
+    
+    # Format mem0 memories
+    if memories:
+        context_parts.append("Relevant Context from Previous Conversations:")
+        for i, memory in enumerate(memories[:5], 1):
+            memory_text = memory.get('memory', '') or memory.get('content', '')
+            if memory_text:
+                context_parts.append(f"  {i}. {memory_text}")
+    
+    # Format conversation history
+    if conversation_history:
+        context_parts.append("\nRecent Conversation History:")
+        for msg in conversation_history[-5:]:  # Last 5 messages
+            role = msg.get('role', 'user')
+            content = msg.get('content', '')
+            if content:
+                context_parts.append(f"  {role.capitalize()}: {content[:200]}...")  # Truncate long messages
+    
+    return "\n".join(context_parts) if context_parts else ""
 
 def _generate_follow_up_questions(context: str, user_level: str) -> List[str]:
     """Generate intelligent follow-up questions"""
@@ -180,75 +272,383 @@ def _generate_follow_up_questions(context: str, user_level: str) -> List[str]:
             "What's the technical breakdown?"
         ])
     
+    # If no context-specific questions generated, add defaults
+    if not questions:
+        questions.extend([
+            "Tell me about Bitcoin",
+            "What's the latest crypto news?",
+            "Explain crypto basics"
+        ])
+        
     return questions[:3]  # Return top 3
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
-    """Chat endpoint for user queries with response limits and follow-up questions"""
-    try:
-        # Store user context in mem0
-        if request.symbol:
-            mem0_manager.store_memory(
-                "user",
-                f"User asked about {request.symbol}: {request.message}",
-                {"user_level": request.user_level, "symbol": request.symbol}
-            )
-        
-        # Route to appropriate agent based on query
-        message_lower = request.message.lower()
-        
-        if "train" in message_lower or "model" in message_lower:
-            response_text = "Model training initiated. This may take several minutes."
-            return {
-                "response": _limit_response_length(response_text),
-                "type": "text",
-                "follow_up_questions": _generate_follow_up_questions(response_text, request.user_level)
-            }
-        
-        elif "trade" in message_lower or "buy" in message_lower or "sell" in message_lower:
-            # Get trading recommendation
-            trading_result = await get_trading_recommendation(
-                TradingRequest(
-                    symbol=request.symbol,
-                    portfolio_value=10000.0,
-                    user_level=request.user_level
-                )
-            )
-            # Format trading result as TOON data
-            if isinstance(trading_result, dict):
-                response_text = str(trading_result)
-                return {
-                    "response": trading_result,
-                    "type": "toon",
-                    "follow_up_questions": _generate_follow_up_questions(response_text, request.user_level),
-                    "confidence": trading_result.get("confidence", 0)
-                }
-            return {
-                "response": _limit_response_length(str(trading_result)),
-                "type": "text",
-                "follow_up_questions": _generate_follow_up_questions(str(trading_result), request.user_level)
-            }
-        
-        else:
-            # General chat response
-            from app.utils.deepseek_client import DeepSeekR1Client
-            client = DeepSeekR1Client()
-            response = client.chat(
-                request.message,
-                [],
-                request.user_level
-            )
-            
-            limited_response = _limit_response_length(response)
-            
-            return {
-                "response": limited_response,
-                "type": "text",
-                "follow_up_questions": _generate_follow_up_questions(limited_response, request.user_level)
-            }
+    """Chat endpoint with agent selection and XP tracking (Streaming)"""
     
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    async def event_generator():
+        try:
+            # Yield initial status
+            yield f"data: {json.dumps({'type': 'status', 'content': 'Initializing agent...'})}\n\n"
+            
+            from app.services.xp_service import XPService
+            
+            # Determine user_id for conversation tracking
+            user_id = request.user_id or request.user_level
+            
+            # Initialize XP service
+            xp_service = XPService(user_id=user_id)
+            
+            # Yield status
+            yield f"data: {json.dumps({'type': 'status', 'content': 'Retrieving context...'})}\n\n"
+            
+            # Retrieve memories and conversation history for context
+            memories = []
+            conversation_hist = []
+            context_str = ""
+            
+            try:
+                memories = mem0_manager.retrieve_memory("user", request.message, limit=5)
+                conversation_hist = _get_conversation_context(user_id, limit=5)
+                context_str = _format_context_for_agent(memories, conversation_hist)
+            except Exception as e:
+                print(f"WARNING: Error retrieving context: {e}")
+            
+            # Add user message to conversation history
+            _add_to_conversation_history(user_id, "user", request.message)
+            
+            # Determine agent type first
+            agent_type = request.agent_type or "general_chat"
+            
+            # Yield status
+            yield f"data: {json.dumps({'type': 'status', 'content': f'Consulting {agent_type.replace("_", " ")}...'})}\n\n"
+            
+            # Extract symbol from message if not provided
+            detected_symbol = _extract_symbol_from_message(request.message)
+            symbol = request.symbol or detected_symbol
+            
+            # If no symbol is provided or detected, ask user to specify (for agent types that need symbols)
+            if not symbol and agent_type in ["market_agent", "news_agent", "onchain_agent", "trading_agent"]:
+                response_text = f"I'd be happy to help with {agent_type.replace('_', ' ')} analysis! However, I need to know which cryptocurrency you'd like me to analyze. Please specify a symbol like BTC, ETH, BNB, SOL, ADA, XRP, or DOGE.\n\nFor example: \"Latest sentiment about ETH\" or \"Market analysis for BTC\""
+                response_type = "text"
+                new_knowledge = False
+                task_completed = False
+                
+                # Add assistant response to conversation history
+                _add_to_conversation_history(user_id, "assistant", response_text)
+                
+                # Track XP (minimal for clarification request)
+                xp_result = xp_service.add_xp(
+                    agent_type=agent_type,
+                    question=request.message,
+                    new_knowledge=False,
+                    task_completed=False
+                )
+                
+                result = {
+                    "response": response_text,
+                    "type": response_type,
+                    "follow_up_questions": [
+                        "Analyze BTC",
+                        "Analyze ETH",
+                        "What symbols do you support?"
+                    ],
+                    "xp": xp_result,
+                    "progress": xp_service.get_progress()
+                }
+                yield f"data: {json.dumps({'type': 'result', 'data': result})}\n\n"
+                return
+            
+            # Initialize response variables
+            response_text = ""
+            response_type = "text"
+            confidence = None
+            new_knowledge = False
+            task_completed = False
+            
+            # Route to selected agent with CrewAI chat interface
+            if agent_type == "market_agent":
+                # Market Agent - use chat interface with CrewAI Task
+                try:
+                    response_text = await asyncio.to_thread(
+                        market_agent.chat,
+                        user_message=request.message,
+                        context=context_str,
+                        symbol=symbol,
+                        user_level=request.user_level,
+                        user_id=user_id
+                    )
+                    new_knowledge = True
+                except Exception as e:
+                    print(f"WARNING: Error in market agent chat, falling back to direct method: {e}")
+                    # Fallback to original method if chat fails
+                    market_token = await asyncio.to_thread(
+                        market_agent.collect_and_process_data,
+                        symbol=symbol,
+                        start_date=DataConfig.DATA_START_DATE,
+                        end_date=DataConfig.DATA_END_DATE
+                    )
+                    if hasattr(market_token, 'analytical_insights') and market_token.analytical_insights:
+                        insights = market_token.analytical_insights
+                        current_price = market_token.data['close'].iloc[-1]
+                        price_change = ((market_token.data['close'].iloc[-1] - market_token.data['close'].iloc[-2]) / market_token.data['close'].iloc[-2] * 100) if len(market_token.data) > 1 else 0
+                        response_text = f"Market Analysis for {symbol}: Price ${current_price:,.2f} ({price_change:+.2f}%). {request.message}"
+                    else:
+                        response_text = f"Market data collected for {symbol}. {request.message}"
+                    new_knowledge = True
+            
+            elif agent_type == "news_agent":
+                # News Agent - use chat interface with CrewAI Task
+                try:
+                    response_text = await asyncio.to_thread(
+                        news_agent.chat,
+                        user_message=request.message,
+                        context=context_str,
+                        symbol=symbol,
+                        user_level=request.user_level,
+                        user_id=user_id
+                    )
+                    new_knowledge = True
+                except Exception as e:
+                    print(f"WARNING: Error in news agent chat, falling back to direct method: {e}")
+                    # Fallback to original method if chat fails
+                    try:
+                        news_token = await asyncio.to_thread(
+                            news_agent.collect_and_analyze_news,
+                            symbol=symbol,
+                            limit=20
+                        )
+                        symbol_articles = getattr(news_token, 'articles', [])
+                        if symbol_articles:
+                            response_text = f"News Analysis for {symbol}: Found {len(symbol_articles)} articles. {request.message}"
+                        else:
+                            response_text = f"Collecting news for {symbol}. {request.message}"
+                    except Exception as e2:
+                        print(f"WARNING: Error in news agent fallback: {e2}")
+                        response_text = f"News analysis for {symbol}. {request.message}"
+                    new_knowledge = True
+            
+            elif agent_type == "onchain_agent":
+                # On-Chain Agent - use chat interface with CrewAI Task
+                try:
+                    response_text = await asyncio.to_thread(
+                        onchain_agent.chat,
+                        user_message=request.message,
+                        context=context_str,
+                        symbol=symbol,
+                        user_level=request.user_level,
+                        user_id=user_id
+                    )
+                    new_knowledge = True
+                except Exception as e:
+                    print(f"WARNING: Error in onchain agent chat, falling back to direct method: {e}")
+                    # Fallback to original method if chat fails
+                    onchain_token = await asyncio.to_thread(
+                        onchain_agent.collect_onchain_data,
+                        symbol=symbol,
+                        start_date=DataConfig.DATA_START_DATE,
+                        end_date=DataConfig.DATA_END_DATE
+                    )
+                    insights = getattr(onchain_token, 'analytical_insights', {})
+                    regime = insights.get('onchain_regime', 'unknown') if insights else 'unknown'
+                    response_text = f"On-Chain Analysis for {symbol}: Regime {regime}. {request.message}"
+                    new_knowledge = True
+            
+            elif agent_type == "trading_agent":
+                # Trading Agent - use chat interface with CrewAI Task
+                try:
+                    response_text = await asyncio.to_thread(
+                        trading_agent.chat,
+                        user_message=request.message,
+                        context=context_str,
+                        symbol=symbol,
+                        user_level=request.user_level,
+                        user_id=user_id
+                    )
+                    new_knowledge = True
+                    # If user asks for recommendation, also get the structured recommendation
+                    if "recommend" in request.message.lower() or "trade" in request.message.lower() or "buy" in request.message.lower() or "sell" in request.message.lower():
+                        try:
+                            trading_result = await get_trading_recommendation(
+                                TradingRequest(
+                                    symbol=symbol,
+                                    portfolio_value=10000.0,
+                                    user_level=request.user_level
+                                )
+                            )
+                            if isinstance(trading_result, dict):
+                                # Append structured recommendation to chat response
+                                action = trading_result.get("action", "HOLD")
+                                conf = trading_result.get("confidence", 0)
+                                response_text += f"\n\nTrading Recommendation: {action} (Confidence: {conf}%)"
+                                response_type = "toon"
+                                confidence = conf
+                                task_completed = True
+                        except Exception as e:
+                            print(f"WARNING: Error getting trading recommendation: {e}")
+                except Exception as e:
+                    print(f"WARNING: Error in trading agent chat, falling back to direct method: {e}")
+                    # Fallback to original method if chat fails
+                    try:
+                        trading_result = await get_trading_recommendation(
+                            TradingRequest(
+                                symbol=symbol,
+                                portfolio_value=10000.0,
+                                user_level=request.user_level
+                            )
+                        )
+                        if isinstance(trading_result, dict):
+                            response_text = str(trading_result)
+                            response_type = "toon"
+                            confidence = trading_result.get("confidence", 0)
+                            task_completed = True
+                        else:
+                            response_text = str(trading_result)
+                    except Exception as e2:
+                        print(f"WARNING: Error in trading agent fallback: {e2}")
+                        response_text = f"Trading analysis for {symbol}. {request.message}"
+            
+            elif agent_type == "learn_agent":
+                # Learn + Chat Agent - educational content
+                try:
+                    response_text = await asyncio.to_thread(
+                        learn_chat_agent.chat,
+                        user_message=request.message,
+                        context=context_str,
+                        symbol=symbol,
+                        user_level=request.user_level,
+                        user_id=user_id
+                    )
+                    new_knowledge = True
+                except Exception as e:
+                    print(f"WARNING: Error in learn agent chat: {e}")
+                    response_text = f"Let's learn about crypto! {request.message}"
+            
+            else:
+                # General Chat - use Llama chat utility
+                from app.utils.chat_utility import get_chat_utility
+                chat_util = get_chat_utility()
+                response_text = await asyncio.to_thread(chat_util.simple_chat, request.message)
+            
+            # Yield status
+            yield f"data: {json.dumps({'type': 'status', 'content': 'Finalizing response...'})}\n\n"
+            
+            # Add assistant response to conversation history
+            _add_to_conversation_history(user_id, "assistant", response_text)
+            
+            # Store full conversation context in mem0
+            try:
+                mem0_manager.store_memory(
+                    "user",
+                    f"User asked: {request.message}\nAgent ({agent_type}) responded: {response_text[:200]}...",
+                    {
+                        "user_level": request.user_level,
+                        "symbol": symbol,
+                        "agent_type": agent_type,
+                        "user_id": user_id
+                    }
+                )
+            except Exception as e:
+                print(f"WARNING: Error storing memory: {e}")
+            
+            # Track XP
+            xp_result = xp_service.add_xp(
+                agent_type=agent_type,
+                question=request.message,
+                new_knowledge=new_knowledge,
+                task_completed=task_completed
+            )
+            
+            # Parse response for structured data (citations, etc.)
+            parsed_response = _parse_agent_response(response_text)
+            final_response_text = parsed_response["text"]
+            citations = parsed_response.get("citations", [])
+            
+            # Limit response length
+            limited_response = _limit_response_length(final_response_text)
+            
+            # Get progress for response
+            progress = xp_service.get_progress()
+            
+            result = {
+                "response": limited_response if response_type == "text" else final_response_text,
+                "type": response_type,
+                "follow_up_questions": _generate_follow_up_questions(limited_response, request.user_level),
+                "xp": xp_result,
+                "progress": progress
+            }
+            
+            if citations:
+                result["citations"] = citations
+                
+            if confidence is not None:
+                result["confidence"] = confidence
+            
+            # Yield final result
+            yield f"data: {json.dumps({'type': 'result', 'data': result})}\n\n"
+            
+        except Exception as e:
+            print(f"Error in chat stream: {e}")
+            error_result = {
+                "response": f"I encountered an error: {str(e)}",
+                "type": "text",
+                "follow_up_questions": [],
+                "xp": {"xp_gained": 0, "reason": "Error"},
+                "progress": {}
+            }
+            yield f"data: {json.dumps({'type': 'result', 'data': error_result})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+def _parse_agent_response(text: str) -> Dict:
+    """Parse agent response to extract structured data like citations"""
+    result = {"text": text, "citations": []}
+    
+    # Check for SOURCES & ANALYSIS block
+    if "SOURCES & ANALYSIS" in text:
+        parts = text.split("SOURCES & ANALYSIS")
+        main_text = parts[0].strip()
+        data_block = parts[1]
+        
+        citations = []
+        # Parse lines like: - Title... | S:0.50 N:8.0 L:9.0 Sp:1.0
+        import re
+        for line in data_block.split('\n'):
+            line = line.strip()
+            if line.startswith('- '):
+                try:
+                    # Extract title and scores
+                    if '|' in line:
+                        title_part, scores_part = line.split('|', 1)
+                        title = title_part[2:].strip() # Remove "- "
+                        
+                        # Parse scores
+                        sentiment_match = re.search(r'S:(-?\d+\.\d+)', scores_part)
+                        novelty_match = re.search(r'N:(\d+\.?\d*)', scores_part)
+                        latest_match = re.search(r'L:(\d+\.?\d*)', scores_part)
+                        spam_match = re.search(r'Sp:(\d+\.?\d*)', scores_part)
+                        
+                        citation = {
+                            "title": title,
+                            "url": f"https://www.google.com/search?q={title.replace(' ', '+')}", # Fallback URL
+                            "scores": {
+                                "novelty": float(novelty_match.group(1)) if novelty_match else 0,
+                                "latest": float(latest_match.group(1)) if latest_match else 0,
+                                "spam": float(spam_match.group(1)) if spam_match else 0
+                            },
+                            "sentiment": {
+                                "score": float(sentiment_match.group(1)) if sentiment_match else 0,
+                                "label": "Neutral" # Derived in frontend
+                            }
+                        }
+                        citations.append(citation)
+                except Exception as e:
+                    print(f"Error parsing citation line: {line} - {e}")
+        
+        result["text"] = main_text
+        result["citations"] = citations
+        
+    return result
 
 @app.post("/api/trading/recommendation")
 async def get_trading_recommendation(request: TradingRequest):
@@ -297,54 +697,21 @@ async def get_trading_recommendation(request: TradingRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/agents/market")
-async def collect_market_data(symbol: str = "BTC"):
-    """Collect market data"""
-    try:
-        token = market_agent.collect_and_process_data(symbol)
-        return token.to_dict()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/agents/onchain")
-async def collect_onchain_data(symbol: str = "BTC"):
-    """Collect on-chain data"""
-    try:
-        token = onchain_agent.collect_onchain_data(symbol)
-        return token.to_dict()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+from fastapi import BackgroundTasks
 
-@app.post("/api/agents/news")
-async def collect_news(symbol: str = "BTC"):
-    """Collect news and sentiment"""
+async def update_sentiment_cache(symbol: str):
+    """Background task to update sentiment cache"""
     try:
-        token = news_agent.collect_and_analyze_news(symbol)
-        return token.to_dict()
+        news_token = await asyncio.to_thread(news_agent.collect_and_analyze_news, symbol)
+        sentiment = news_token.sentiment if hasattr(news_token, 'sentiment') else "Neutral"
+        if cache_manager.redis_available:
+            cache_manager.set(f"sentiment:{symbol}", sentiment, ttl=300) # 5 min TTL
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.post("/api/models/train")
-async def train_gru_model(symbol: str = "BTC"):
-    """Train GRU model"""
-    try:
-        # Collect data first
-        market_token = market_agent.collect_and_process_data(symbol)
-        onchain_token = onchain_agent.collect_onchain_data(symbol)
-        
-        # Train model
-        token = gru_training_agent.train_model(market_token, onchain_token, symbol)
-        return token.to_dict()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/api/metrics")
-async def get_metrics():
-    """Get system metrics"""
-    return monitor.get_metrics()
+        print(f"Error updating sentiment cache: {e}")
 
 @app.get("/api/market_status")
-async def get_market_status():
+async def get_market_status(background_tasks: BackgroundTasks):
     """Get current market status for BTC and ETH with LIVE prices from Redis"""
     try:
         # Fetch LIVE prices from API (stored in Redis for fast retrieval)
@@ -356,19 +723,17 @@ async def get_market_status():
         
         # Get sentiment (cached in Redis)
         sentiment = "Neutral"
-        try:
-            news_token = news_agent.collect_and_analyze_news("BTC")
-            sentiment = news_token.sentiment if hasattr(news_token, 'sentiment') else "Neutral"
-            
-            # Store sentiment in Redis
-            if cache_manager.redis_available:
-                cache_manager.set(f"sentiment:BTC", sentiment, ttl=180)
-        except:
-            # Try to get from Redis cache
-            if cache_manager.redis_available:
-                cached_sentiment = cache_manager.get("sentiment:BTC")
-                if cached_sentiment:
-                    sentiment = cached_sentiment
+        if cache_manager.redis_available:
+            cached_sentiment = cache_manager.get("sentiment:BTC")
+            if cached_sentiment:
+                sentiment = cached_sentiment
+            else:
+                # Trigger background update if cache missing
+                background_tasks.add_task(update_sentiment_cache, "BTC")
+        else:
+             # Fallback if no Redis: trigger background update anyway (though cache won't work well without it)
+             # For now, just return Neutral to avoid blocking
+             background_tasks.add_task(update_sentiment_cache, "BTC")
         
         # Get latest recommendation confidence from Redis
         confidence = None
@@ -539,9 +904,9 @@ async def get_analysis(request: QuickActionRequest):
         elif isinstance(news_token, dict):
             sentiment = news_token.get('sentiment', 'N/A')
         
-        # Generate analysis
-        from app.utils.deepseek_client import DeepSeekR1Client
-        client = DeepSeekR1Client()
+        # Generate analysis - use Llama chat utility for general chat
+        from app.utils.chat_utility import get_chat_utility
+        chat_util = get_chat_utility()
         
         analysis_prompt = f"""
         Provide a comprehensive market analysis for {request.symbol}:
@@ -553,7 +918,7 @@ async def get_analysis(request: QuickActionRequest):
         Provide a concise analysis (max 300 words) suitable for {request.user_level} level.
         """
         
-        analysis = client.chat(analysis_prompt, [], request.user_level)
+        analysis = chat_util.simple_chat(analysis_prompt)
         
         # Store in mem0
         try:
@@ -745,18 +1110,372 @@ async def save_user_preferences(preferences: Dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-
-@app.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
-    """WebSocket endpoint for real-time updates"""
-    await websocket.accept()
+@app.get("/api/agent-data/{symbol}")
+async def get_agent_data(symbol: str, agent: Optional[str] = None, hours: float = 6.0):
+    """Get agent data from Redis (past 6 hours by default)"""
     try:
-        while True:
-            data = await websocket.receive_text()
-            # Echo back (in production, send real-time updates)
-            await websocket.send_json({"message": f"Received: {data}"})
-    except WebSocketDisconnect:
-        pass
+        from app.utils.agent_data_store import get_agent_data_store
+        data_store = get_agent_data_store()
+        
+        if agent:
+            # Get specific agent data
+            data = data_store.get_agent_data(agent, symbol, hours=hours)
+            return {
+                "symbol": symbol,
+                "agent": agent,
+                "hours": hours,
+                "count": len(data),
+                "data": data
+            }
+        else:
+            # Get all agents data
+            all_data = data_store.get_all_agents_data(symbol, hours=hours)
+            summary = data_store.get_data_summary(symbol, hours=hours)
+            return {
+                "symbol": symbol,
+                "hours": hours,
+                "summary": summary,
+                "data": all_data
+            }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/agent-data/{symbol}/summary")
+async def get_agent_data_summary(symbol: str, hours: float = 6.0):
+    """Get summary of agent data for a symbol"""
+    try:
+        from app.utils.agent_data_store import get_agent_data_store
+        data_store = get_agent_data_store()
+        summary = data_store.get_data_summary(symbol, hours=hours)
+        return summary
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/agent-data/stats")
+async def get_agent_data_stats():
+    """Get Redis statistics for agent data storage"""
+    try:
+        from app.utils.agent_data_store import get_agent_data_store
+        data_store = get_agent_data_store()
+        stats = data_store.get_stats()
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Learn + Chat Endpoints ============
+
+@app.get("/api/learn/topics")
+async def get_learning_topics(user_level: str = "intermediate"):
+    """Get available learning topics"""
+    try:
+        topics = learn_chat_agent.get_available_topics(user_level)
+        return {
+            "status": "success",
+            "user_level": user_level,
+            "topics": topics
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class LearnGenerateRequest(BaseModel):
+    topic: str
+    user_level: str = "intermediate"
+
+@app.post("/api/learn/generate")
+async def generate_learning_content(request: LearnGenerateRequest):
+    """Generate flashcards and quiz for a topic using configured Chat LLM"""
+    try:
+        # Generate flashcards (5 cards)
+        flashcards_result = learn_chat_agent.generate_flashcards(
+            topic=request.topic,
+            user_level=request.user_level,
+            count=5
+        )
+        
+        # Generate quiz (5 questions)
+        quiz_result = learn_chat_agent.generate_quiz(
+            topic=request.topic,
+            user_level=request.user_level,
+            question_count=5
+        )
+        
+        # Extract data from results
+        flashcards = flashcards_result.get("flashcards", []) if isinstance(flashcards_result, dict) else []
+        quiz = quiz_result.get("questions", []) if isinstance(quiz_result, dict) else []
+        
+        return {
+            "topic": request.topic,
+            "flashcards": flashcards,
+            "quiz": quiz
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/learn/complete")
+async def complete_learning(topic: str = "", flashcards_viewed: int = 0, quiz_score: float = 0, user_id: str = "default"):
+    """Mark learning session complete and award XP"""
+    try:
+        from app.services.xp_service import XPService
+        
+        xp_service = XPService(user_id=user_id)
+        total_xp = 0
+        
+        # Award XP for flashcards viewed
+        if flashcards_viewed > 0:
+            flashcard_result = xp_service.add_flashcard_xp(count=flashcards_viewed, topic=topic)
+            total_xp += flashcard_result.get("xp_gained", 0)
+        
+        # Award XP for quiz based on score
+        if quiz_score > 0:
+            quiz_result = xp_service.add_quiz_xp(score_percent=quiz_score, topic=topic)
+            total_xp += quiz_result.get("xp_gained", 0)
+        
+        return {
+            "status": "success",
+            "total_xp_gained": total_xp,
+            "progress": xp_service.get_progress()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/learn/flashcards")
+async def generate_flashcards(request: FlashcardRequest):
+    """Generate flashcards for a topic"""
+    try:
+        from app.services.xp_service import XPService
+        
+        user_id = request.user_id or "default"
+        flashcards = learn_chat_agent.generate_flashcards(
+            topic=request.topic,
+            user_level=request.user_level,
+            count=request.count
+        )
+        
+        return flashcards
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/learn/flashcards/complete")
+async def complete_flashcards(topic: str, count: int = 1, user_id: str = "default"):
+    """Mark flashcards as viewed and award XP"""
+    try:
+        from app.services.xp_service import XPService
+        
+        xp_service = XPService(user_id=user_id)
+        xp_result = xp_service.add_flashcard_xp(count=count, topic=topic)
+        
+        return {
+            "status": "success",
+            "xp_result": xp_result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/learn/quiz")
+async def generate_quiz(request: QuizRequest):
+    """Generate a quiz for a topic"""
+    try:
+        quiz = learn_chat_agent.generate_quiz(
+            topic=request.topic,
+            user_level=request.user_level,
+            question_count=request.question_count
+        )
+        
+        return quiz
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/learn/quiz/submit")
+async def submit_quiz(request: QuizSubmitRequest):
+    """Submit quiz answers and get results with XP"""
+    try:
+        from app.services.xp_service import XPService
+        
+        user_id = request.user_id or "default"
+        
+        # Grade the quiz
+        results = learn_chat_agent.grade_quiz(
+            quiz_id="",
+            answers=request.answers,
+            quiz_data=request.quiz_data
+        )
+        
+        # Award XP based on results
+        xp_service = XPService(user_id=user_id)
+        
+        # Calculate difficulty breakdown
+        difficulty_breakdown = {"easy": 0, "medium": 0, "hard": 0}
+        for r in results.get("results", []):
+            if r.get("is_correct"):
+                # Find difficulty from quiz data
+                for q in request.quiz_data.get("questions", []):
+                    if q.get("id") == r.get("question_id"):
+                        diff = q.get("difficulty", "medium")
+                        difficulty_breakdown[diff] = difficulty_breakdown.get(diff, 0) + 1
+                        break
+        
+        xp_result = xp_service.add_quiz_xp(
+            score_percent=results.get("score_percent", 0),
+            difficulty_breakdown=difficulty_breakdown,
+            topic=request.quiz_data.get("topic")
+        )
+        
+        results["xp_result"] = xp_result
+        
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/learn/progress")
+async def get_learning_progress(user_id: str = "default"):
+    """Get user's learning progress"""
+    try:
+        progress = learn_chat_agent.get_learning_progress(user_id)
+        return {
+            "status": "success",
+            "progress": progress
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Backtest Endpoints ============
+
+@app.post("/api/backtest")
+async def run_backtest(request: BacktestRequest):
+    """Run backtest for BTC or ETH with live data"""
+    try:
+        from app.tools.backtest_tool import backtest_btc, backtest_eth, backtest_both_assets
+        import json
+        
+        if request.asset.upper() == "BTC":
+            result = backtest_btc(timeframe=request.timeframe, days=request.days)
+        elif request.asset.upper() == "ETH":
+            result = backtest_eth(timeframe=request.timeframe, days=request.days)
+        elif request.asset.upper() == "BOTH":
+            result = backtest_both_assets(timeframe=request.timeframe, days=request.days)
+        else:
+            raise HTTPException(status_code=400, detail="Asset must be BTC, ETH, or BOTH")
+        
+        return json.loads(result)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/backtest/signal")
+async def get_backtest_signal(asset: str = "BTC", timeframe: str = "24h"):
+    """Get trading signal based on backtest results"""
+    try:
+        from app.tools.backtest_tool import get_trading_signal
+        import json
+        
+        result = get_trading_signal(asset=asset, timeframe=timeframe)
+        return json.loads(result)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Strategy Endpoints ============
+
+@app.get("/api/strategies")
+async def list_strategies():
+    """List all available trading strategies"""
+    try:
+        from app.strategies import get_strategy_selector
+        selector = get_strategy_selector()
+        strategies = selector.list_strategies()
+        return {
+            "status": "success",
+            "strategies": strategies
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/strategies/recommend")
+async def recommend_strategy(symbol: str = "BTC", risk_tolerance: str = "medium"):
+    """Get strategy recommendation for current market conditions"""
+    try:
+        from app.strategies import get_strategy_selector
+        
+        # Get market data
+        token = market_agent.collect_and_process_data(symbol)
+        
+        selector = get_strategy_selector()
+        result = selector.select_strategy(
+            price_data=token.data,
+            indicators=token.indicators,
+            user_risk_tolerance=risk_tolerance
+        )
+        
+        return {
+            "status": "success",
+            "symbol": symbol,
+            "recommendation": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/strategies/signals")
+async def get_all_strategy_signals(symbol: str = "BTC"):
+    """Get signals from all strategies for comparison"""
+    try:
+        from app.strategies import get_strategy_selector
+        
+        # Get market data
+        token = market_agent.collect_and_process_data(symbol)
+        
+        selector = get_strategy_selector()
+        result = selector.get_all_signals(
+            price_data=token.data,
+            indicators=token.indicators
+        )
+        
+        return {
+            "status": "success",
+            "symbol": symbol,
+            "result": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ On-Chain Metrics Endpoints ============
+
+@app.get("/api/onchain/metrics")
+async def get_onchain_metrics(asset: str = "BTC"):
+    """Get real on-chain metrics from Ankr RPC"""
+    try:
+        from app.utils.ankr_client import get_ankr_client
+        
+        ankr = get_ankr_client()
+        
+        if asset.upper() == "BTC":
+            metrics = ankr.get_btc_onchain_metrics()
+        elif asset.upper() == "ETH":
+            metrics = ankr.get_eth_onchain_metrics()
+        elif asset.upper() == "BOTH":
+            metrics = ankr.get_all_onchain_metrics()
+        else:
+            raise HTTPException(status_code=400, detail="Asset must be BTC, ETH, or BOTH")
+        
+        return {
+            "status": "success",
+            "asset": asset.upper(),
+            "metrics": metrics
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 if __name__ == "__main__":
     import uvicorn

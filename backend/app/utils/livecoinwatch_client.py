@@ -35,11 +35,11 @@ class LiveCoinWatchClient:
             return response.json()
         except requests.exceptions.HTTPError as e:
             if response.status_code == 429:
-                print("⚠️ Rate limit exceeded, waiting 60 seconds...")
+                print("WARNING: Rate limit exceeded, waiting 60 seconds...")
                 time.sleep(60)
                 return self._make_request(endpoint, data)
             else:
-                print(f"❌ API Error: {e}")
+                print(f"ERROR: API Error: {e}")
                 if hasattr(response, 'json'):
                     try:
                         error_data = response.json()
@@ -48,7 +48,7 @@ class LiveCoinWatchClient:
                         pass
                 raise
         except Exception as e:
-            print(f"❌ Request Error: {e}")
+            print(f"ERROR: Request Error: {e}")
             raise
     
     def check_status(self) -> bool:

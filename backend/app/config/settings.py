@@ -27,9 +27,23 @@ for dir_path in [MODELS_DIR, FEATURES_DIR, RAW_DATA_DIR, MARKET_DATA_DIR, ONCHAI
 
 def get_model_path(symbol: str) -> Path:
     """Get model path for a specific symbol"""
+    # 1. Priority: Transformer-GRU Hybrid models (e.g., transformer_gru_hybrid_BTC_43.pth)
+    hybrid_files = list(GRU_MODEL_DIR.glob(f"transformer_gru_hybrid_{symbol}_*.pth"))
+    if hybrid_files:
+        # Sort by version number (extracted from filename)
+        # Filename format: transformer_gru_hybrid_BTC_43.pth
+        def get_version(p):
+            try:
+                return int(p.stem.split('_')[-1])
+            except:
+                return 0
+        return max(hybrid_files, key=get_version)
+
+    # 2. Fallback: Standard GRU models
     model_files = list(GRU_MODEL_DIR.glob(f"gru_best_model_{symbol}_*.pth"))
     if model_files:
         return max(model_files, key=lambda p: p.stat().st_mtime)
+    
     return GRU_MODEL_DIR / f"gru_best_model_{symbol}.pth"
 
 def get_scaler_path(symbol: str) -> Path:

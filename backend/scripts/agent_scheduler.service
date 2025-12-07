@@ -1,0 +1,20 @@
+[Unit]
+Description=ANDX Agent Scheduler - Continuous agent execution service
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Xore/backend
+ExecStart=/usr/bin/python3 /home/ubuntu/Xore/backend/agent_scheduler.py --interval 30
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/ubuntu/Xore/backend/logs/agent_scheduler.log
+StandardError=append:/home/ubuntu/Xore/backend/logs/agent_scheduler.log
+
+[Install]
+WantedBy=multi-user.target
+
+
+
+

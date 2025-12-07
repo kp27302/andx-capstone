@@ -15,12 +15,12 @@ class LLMConfig:
     
     # Model assignments by use case
     MODELS = {
-        "chat": os.getenv("CHAT_MODEL", "llama2-7b-chat"),
+        "chat": os.getenv("CHAT_MODEL", "deepseek-r1-8b"),
         "reasoning": os.getenv("REASONING_MODEL", "deepseek-r1-8b"),
         "instruction": os.getenv("INSTRUCTION_MODEL", "qwen2.5-32b"),
         "sentiment": os.getenv("SENTIMENT_MODEL", "finbert"),
         "trading": os.getenv("TRADING_MODEL", "deepseek-r1-8b"),
-        "analysis": os.getenv("ANALYSIS_MODEL", "qwen2.5-32b"),
+        "analysis": os.getenv("ANALYSIS_MODEL", "deepseek-r1-8b"),
     }
     
     # Performance settings

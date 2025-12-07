@@ -5,6 +5,7 @@ from typing import Optional, Dict, List, Any, Union
 from pathlib import Path
 import logging
 from functools import lru_cache
+from .model_cache import get_model_cache
 
 # Try to import transformers
 try:
@@ -37,7 +38,7 @@ class LocalLLMManager:
     # Model configurations
     MODEL_CONFIGS = {
         "llama2-7b-chat": {
-            "path": "llm-models/Llama-2-7b-chat-hf",
+            "path": "llm-models/Llama-2-7b-chat-hf",  # /home/ubuntu/Xore/backend/llm-models/Llama-2-7b-chat-hf
             "type": "llama",
             "use_case": "general_chat",
             "max_tokens": 2048,
@@ -107,9 +108,10 @@ class LocalLLMManager:
         model_name: str,
         use_quantization: bool = True,
         load_in_8bit: bool = True,
-        load_in_4bit: bool = False
+        load_in_4bit: bool = False,
+        use_cache: bool = True
     ):
-        """Load a model into memory"""
+        """Load a model into memory with optional caching"""
         if model_name in self.loaded_models:
             logger.info(f"Model {model_name} already loaded")
             return self.loaded_models[model_name]
@@ -120,12 +122,25 @@ class LocalLLMManager:
         config = self.MODEL_CONFIGS[model_name]
         model_path = self.get_model_path(model_name)
         
+        # Determine quantization type for cache key
+        quantization = "4bit" if load_in_4bit else ("8bit" if (use_quantization and load_in_8bit) else "none")
+        
+        # Check cache first
+        if use_cache:
+            model_cache = get_model_cache()
+            cached_data = model_cache.load_model_cache(model_name, quantization, model_path)
+            if cached_data:
+                logger.info(f"Using cached model {model_name} ({quantization})")
+                # Note: For quantized models, we still need to load from disk
+                # Cache helps with metadata but full model loading is still required
+                # This is a limitation of quantized models - they can't be fully serialized
+        
         logger.info(f"Loading model {model_name} from {model_path}")
         
         try:
             # Configure quantization
             quantization_config = None
-            if use_quantization:
+            if use_quantization and TRANSFORMERS_AVAILABLE:
                 if load_in_4bit and model_name == "qwen2.5-32b":
                     quantization_config = BitsAndBytesConfig(
                         load_in_4bit=True,
@@ -149,14 +164,42 @@ class LocalLLMManager:
             if tokenizer.pad_token is None:
                 tokenizer.pad_token = tokenizer.eos_token
             
-            # Load model
+            # Load model with memory-efficient settings
+            load_kwargs = {
+                "trust_remote_code": True,
+                "low_cpu_mem_usage": True
+            }
+            
+            # Configure device and memory settings
+            if self.device == "cuda":
+                # For llama2-7b-chat, use CPU offloading if quantization is enabled
+                if model_name == "llama2-7b-chat" and quantization_config:
+                    # Use CPU offloading to handle memory constraints
+                    load_kwargs["device_map"] = "auto"
+                    load_kwargs["max_memory"] = {0: "10GB", "cpu": "30GB"}  # Offload to CPU if needed
+                else:
+                    load_kwargs["device_map"] = "auto"
+                    load_kwargs["max_memory"] = {0: "20GB"}
+                load_kwargs["torch_dtype"] = torch.float16
+            else:
+                load_kwargs["device_map"] = None
+                load_kwargs["torch_dtype"] = torch.float32
+            
+            # Apply quantization config
+            if quantization_config:
+                load_kwargs["quantization_config"] = quantization_config
+            elif model_name == "llama2-7b-chat" and self.device == "cuda" and TRANSFORMERS_AVAILABLE:
+                # Force 8-bit quantization for llama2-7b-chat to save memory
+                try:
+                    load_kwargs["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
+                    load_kwargs["device_map"] = "auto"
+                    load_kwargs["max_memory"] = {0: "10GB", "cpu": "30GB"}  # Allow CPU offloading
+                except Exception:
+                    pass  # If BitsAndBytesConfig not available, continue without quantization
+            
             model = AutoModelForCausalLM.from_pretrained(
                 str(model_path),
-                device_map="auto" if self.device == "cuda" else None,
-                quantization_config=quantization_config,
-                torch_dtype=torch.float16 if self.device == "cuda" else torch.float32,
-                trust_remote_code=True,
-                low_cpu_mem_usage=True
+                **load_kwargs
             )
             
             if self.device == "cpu":
@@ -202,17 +245,27 @@ class LocalLLMManager:
         inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=2048)
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
         
-        # Generate
+        # Generate with optimized settings for faster inference
         with torch.no_grad():
-            outputs = model.generate(
+            # Optimize generation parameters for speed
+            generation_kwargs = {
                 **inputs,
-                max_new_tokens=max_tokens,
-                temperature=temperature,
-                top_p=top_p,
-                do_sample=do_sample,
-                pad_token_id=tokenizer.pad_token_id,
-                eos_token_id=tokenizer.eos_token_id
-            )
+                "max_new_tokens": min(max_tokens, 512),  # Limit tokens for faster response
+                "temperature": temperature,
+                "top_p": top_p,
+                "do_sample": do_sample,
+                "pad_token_id": tokenizer.pad_token_id,
+                "eos_token_id": tokenizer.eos_token_id,
+                "use_cache": True,  # Enable KV cache for faster generation
+            }
+            
+            # Add optimizations for faster inference
+            if self.device == "cuda":
+                generation_kwargs["num_beams"] = 1  # Greedy decoding (faster than beam search)
+                if do_sample:
+                    generation_kwargs["top_k"] = 50  # Limit top_k for faster sampling
+            
+            outputs = model.generate(**generation_kwargs)
         
         # Decode output
         generated_text = tokenizer.decode(outputs[0], skip_special_tokens=True)
@@ -335,7 +388,7 @@ class LocalLLMManager:
             "instruction": "qwen2.5-32b",
             "sentiment": "finbert",
             "trading": "deepseek-r1-8b",
-            "analysis": "qwen2.5-32b"
+            "analysis": "deepseek-r1-8b"
         }
         
         return use_case_map.get(use_case, "llama2-7b-chat")

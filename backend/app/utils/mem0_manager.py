@@ -15,27 +15,102 @@ class Mem0Manager:
             if mem0_api_key:
                 # Ensure API key is set in environment for Mem0
                 os.environ["MEM0_API_KEY"] = mem0_api_key
-                print("✅ Mem0 API key found")
+                print("Mem0 API key found")
             else:
-                print("⚠️ MEM0_API_KEY not found in environment variables")
+                print("MEM0_API_KEY not found in environment variables")
             
-            config = {
-                "vector_store": {
-                    "provider": "chroma",
-                    "config": {
-                        "collection_name": "crypto_trading_memory",
-                        "path": "./data/memory"
+            # Use local LLM for Mem0 instead of OpenAI
+            use_local_llm = os.getenv("USE_LOCAL_LLM", "true").lower() == "true"
+            use_vllm_local = os.getenv("USE_VLLM", "true").lower() == "true"
+            
+            if use_local_llm and use_vllm_local:
+                # Try to use local LLM wrapper for Mem0 (Loads model into memory)
+                try:
+                    from app.utils.local_llm_wrapper import LocalLLM
+                    from app.config.llm_config import LLMConfig
+                    
+                    # Get chat model for Mem0 (avoid circular import by not using agent_config)
+                    chat_model = LLMConfig.get_model_for_use_case("chat")
+                    local_llm = LocalLLM(
+                        model_name=chat_model,
+                        temperature=0.7,
+                        max_tokens=512
+                    )
+                    
+                    # Mem0 supports custom LLM instances via langchain
+                    config = {
+                        "vector_store": {
+                            "provider": "chroma",
+                            "config": {
+                                "collection_name": "crypto_trading_memory",
+                                "path": "./data/memory"
+                            }
+                        },
+                        "llm": {
+                            "provider": "langchain",
+                            "config": {
+                                "llm": local_llm,
+                                "temperature": 0.7
+                            }
+                        }
                     }
-                },
-                "llm": {
-                    "provider": "openai",
-                    "config": {
-                        "model": os.getenv("LLM_MODEL", "gpt-4"),
-                        "temperature": 0.7,
-                        "api_key": os.getenv("OPENAI_API_KEY")
+                    print("Using local LLM (Transformers) for Mem0 memory operations")
+                except Exception as e:
+                    print(f"WARNING: Failed to use local LLM for Mem0: {e}")
+                    use_local_llm = False
+            
+            if not (use_local_llm and use_vllm_local):
+                # Use OpenAI / vLLM Server
+                # Check if we should use vLLM Server (OpenAI compatible)
+                openai_base = os.getenv("OPENAI_API_BASE")
+                
+                if openai_base and "localhost" in openai_base or "127.0.0.1" in openai_base:
+                     # Use vLLM Server via LangChain to ensure base_url is respected
+                     from langchain_openai import ChatOpenAI
+                     print(f"Using vLLM Server for Mem0 at {openai_base}")
+                     
+                     vllm_llm = ChatOpenAI(
+                         model="deepseek-r1-8b",
+                         base_url=openai_base,
+                         api_key=os.getenv("OPENAI_API_KEY", "EMPTY"),
+                         temperature=0.7
+                     )
+                     
+                     config = {
+                        "vector_store": {
+                            "provider": "chroma",
+                            "config": {
+                                "collection_name": "crypto_trading_memory",
+                                "path": "./data/memory"
+                            }
+                        },
+                        "llm": {
+                            "provider": "langchain",
+                            "config": {
+                                "llm": vllm_llm,
+                                "temperature": 0.7
+                            }
+                        }
                     }
-                }
-            }
+                else:
+                    # Use Standard OpenAI
+                    config = {
+                        "vector_store": {
+                            "provider": "chroma",
+                            "config": {
+                                "collection_name": "crypto_trading_memory",
+                                "path": "./data/memory"
+                            }
+                        },
+                        "llm": {
+                            "provider": "openai",
+                            "config": {
+                                "model": os.getenv("LLM_MODEL", "gpt-4"),
+                                "temperature": 0.7,
+                                "api_key": os.getenv("OPENAI_API_KEY")
+                            }
+                        }
+                    }
             
             # Initialize Memory (API key is read from environment)
             self.memory = Memory.from_config(config)

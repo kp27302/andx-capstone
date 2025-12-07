@@ -1,0 +1,23 @@
+#!/bin/bash
+export CUDA_VISIBLE_DEVICES=0
+export HF_HOME=/home/ubuntu/.cache/huggingface
+mkdir -p $HF_HOME
+
+# Kill existing processes
+pkill -f "vllm serve" || true
+
+# Force disable V1 engine (experimental) to fix engine core init failure
+export VLLM_USE_V1=0
+
+echo "Starting vLLM Server..."
+/home/ubuntu/tf/bin/vllm serve /home/ubuntu/Xore/backend/llm-models/DeepSeek-R1-Distill-Llama-8B \
+    --port 8001 \
+    --dtype float16 \
+    --max-model-len 2048 \
+    --served-model-name deepseek-r1-8b \
+    --gpu-memory-utilization 0.5 \
+    > vllm_serve.log 2>&1 &
+
+echo "vLLM Server starting with PID $!"
+echo "Logs: vllm_serve.log"
+echo "Wait ~30s for model loading..."

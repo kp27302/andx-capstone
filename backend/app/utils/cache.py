@@ -22,7 +22,7 @@ class CacheManager:
             )
             self.redis_available = True
         except Exception as e:
-            print(f"⚠️ Redis not available: {e}. Using memory cache only.")
+            print(f"WARNING: Redis not available: {e}. Using memory cache only.")
             self.redis_available = False
         
         self.memory_cache = {}  # In-memory cache for hot data
@@ -77,7 +77,7 @@ class CacheManager:
                     self.cache_stats['hits'] += 1
                     return data
             except Exception as e:
-                print(f"⚠️ Redis get error: {e}")
+                print(f"WARNING: Redis get error: {e}")
         
         self.cache_stats['misses'] += 1
         return None
@@ -105,7 +105,7 @@ class CacheManager:
                 self.redis_client.setex(key, ttl, serialized)
                 self.cache_stats['sets'] += 1
             except Exception as e:
-                print(f"⚠️ Redis set error: {e}")
+                print(f"WARNING: Redis set error: {e}")
     
     def _get_ttl_for_key(self, key: str) -> int:
         """Get TTL for key based on prefix"""
