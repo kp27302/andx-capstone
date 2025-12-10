@@ -1,0 +1,58 @@
+{
+  "BTC": {
+    "model_path": "/home/ubuntu/Xore/backend/data/models/gru/transformer_gru_hybrid_BTC_17.pth",
+    "input_size": 17,
+    "features_count": 17,
+    "training": {
+      "epochs_trained": 64,
+      "best_val_loss": 0.007500910510619481,
+      "early_stopped": true
+    },
+    "validation": {
+      "mse": 1303807.25,
+      "rmse": 1141.8437940454028,
+      "mae": 826.2300415039062,
+      "r2": -0.39025938510894775,
+      "mape": 0.6982952356338501,
+      "directional_accuracy": 41.17647058823529,
+      "accuracy_2pct": 88.88888888888889
+    },
+    "test": {
+      "mse": 14862626.487020705,
+      "rmse": 3855.207709971112,
+      "mae": 3076.8104383680557,
+      "r2": 0.11806449002111663,
+      "mape": 2.691049500525939,
+      "directional_accuracy": 45.07042253521127,
+      "accuracy_2pct": 48.61111111111111
+    }
+  },
+  "ETH": {
+    "model_path": "/home/ubuntu/Xore/backend/data/models/gru/transformer_gru_hybrid_ETH_22.pth",
+    "input_size": 22,
+    "features_count": 22,
+    "training": {
+      "epochs_trained": 68,
+      "best_val_loss": 0.13609923919041952,
+      "early_stopped": true
+    },
+    "validation": {
+      "mse": 724475.5,
+      "rmse": 851.16126556605,
+      "mae": 841.719482421875,
+      "r2": -12.799432754516602,
+      "mape": 23.557144165039062,
+      "directional_accuracy": 64.70588235294117,
+      "accuracy_2pct": 0.0
+    },
+    "test": {
+      "mse": 71258.81560988145,
+      "rmse": 266.943468940301,
+      "mae": 224.57982381184897,
+      "r2": 0.026872991464404916,
+      "mape": 5.324118274630723,
+      "directional_accuracy": 40.845070422535215,
+      "accuracy_2pct": 18.055555555555554
+    }
+  }
+}

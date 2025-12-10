@@ -1,0 +1,30 @@
+{
+  "BTC": {
+    "model_path": "/home/ubuntu/Xore/backend/data/models/gru/transformer_gru_hybrid_BTC_30.pth",
+    "input_size": 30,
+    "features_count": 30,
+    "training": {
+      "epochs_trained": 40,
+      "best_val_loss": Infinity,
+      "early_stopped": true
+    },
+    "validation": {
+      "mse": NaN,
+      "rmse": NaN,
+      "mae": NaN,
+      "r2": NaN,
+      "mape": NaN,
+      "directional_accuracy": NaN,
+      "accuracy_2pct": 0.0
+    },
+    "test": {
+      "mse": NaN,
+      "rmse": NaN,
+      "mae": NaN,
+      "r2": NaN,
+      "mape": NaN,
+      "directional_accuracy": 55.00000000000001,
+      "accuracy_2pct": 0.0
+    }
+  }
+}

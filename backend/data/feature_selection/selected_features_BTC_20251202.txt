@@ -1,0 +1,29 @@
+Feature Selection Results for BTC
+============================================================
+
+Base Features:
+  close
+  volume
+  fear_greed_value
+
+Selected Additional Features:
+  active_addresses_count
+  atr20
+  fear_greed_numeric
+  flow_strength
+  indicator_atr
+  indicator_macd_diff
+  network_activity_score
+  network_health_score
+  obv
+  open
+  realized_vol
+  rsi9
+  staking_unstaking_delta
+  supply_delta
+  volume_onchain
+  volume_zscore
+  zret30
+
+Total Features: 20
+Feature Vector: xi ∈ R^(20)

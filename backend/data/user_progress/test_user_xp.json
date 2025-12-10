@@ -1,0 +1,24 @@
+{
+  "user_id": "test_user",
+  "level": 2,
+  "current_xp": 80,
+  "total_xp": 180,
+  "questions_asked": 6,
+  "agent_usage": {
+    "market_agent": 2,
+    "news_agent": 1,
+    "onchain_agent": 1,
+    "trading_agent": 1,
+    "general_chat": 1
+  },
+  "knowledge_gained": [
+    "What is the current BTC price?",
+    "What is the current market analysis for BTC?",
+    "Latest sentiment about ETH",
+    "What are the on-chain metrics for BTC?",
+    "Should I buy BTC now?"
+  ],
+  "tasks_completed": [],
+  "created_at": "2025-11-26T04:20:35.151288",
+  "last_updated": "2025-11-27T02:10:34.698465"
+}

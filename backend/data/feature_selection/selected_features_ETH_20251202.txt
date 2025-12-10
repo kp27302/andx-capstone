@@ -1,0 +1,34 @@
+Feature Selection Results for ETH
+============================================================
+
+Base Features:
+  close
+  volume
+  fear_greed_value
+
+Selected Additional Features:
+  active_addresses
+  atr14
+  atr20
+  bb_width
+  exchange_inflow
+  exchange_outflow
+  fear_greed_numeric
+  indicator_atr
+  indicator_rsi
+  indicator_volume_sma
+  liquidation_volume
+  macd
+  macd_signal
+  network_activity_score
+  network_health_score
+  obv
+  open
+  roc12
+  rsi9
+  stoch_d
+  supply_delta
+  volume_onchain
+
+Total Features: 25
+Feature Vector: xi ∈ R^(25)

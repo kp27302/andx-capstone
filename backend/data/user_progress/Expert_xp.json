@@ -1,0 +1,27 @@
+{
+  "user_id": "Expert",
+  "level": 1,
+  "current_xp": 40,
+  "total_xp": 40,
+  "questions_asked": 8,
+  "agent_usage": {
+    "market_agent": 0,
+    "news_agent": 0,
+    "onchain_agent": 0,
+    "trading_agent": 0,
+    "general_chat": 0,
+    "learn_agent": 0,
+    "market": 7,
+    "general": 1
+  },
+  "knowledge_gained": [],
+  "tasks_completed": [],
+  "flashcards_viewed": 0,
+  "quizzes_taken": 0,
+  "quizzes_passed": 0,
+  "topics_studied": [],
+  "learning_streak_days": 0,
+  "last_learning_date": null,
+  "created_at": "2025-12-01T15:08:06.421184",
+  "last_updated": "2025-12-07T05:48:10.859505"
+}
