@@ -20,7 +20,7 @@ sys.path.append(os.path.join(os.getcwd(), 'backend'))
 os.environ['LIVECOINWATCH_API_KEY'] = 'e062a3c5-41c3-43f5-9cd5-ba1c5e2fc102'
 os.environ['USE_LOCAL_LLM'] = 'true'
 os.environ['AGENT_LLM_MODEL'] = 'deepseek-r1-8b'
-os.environ['CHAT_LLM_MODEL'] = 'llama2-7b-chat'
+os.environ['CHAT_LLM_MODEL'] = 'deepseek-r1-8b'
 os.environ['USE_MODEL_DAEMON'] = 'true'
 os.environ['MEM0_API_KEY'] = 'm0-oGCuKB2ddCoPfAWo5QvjMJ2TUU8E7egn1tYR43Sd'
 os.environ['HF_HOME'] = '/home/ubuntu/.cache/huggingface'

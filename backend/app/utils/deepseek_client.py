@@ -21,14 +21,16 @@ class DeepSeekR1Client:
         
         if self.use_local:
             try:
-                from .local_llm_manager import get_local_llm_manager
-                self.manager = get_local_llm_manager()
+                from app.services.llm_service import get_llm_service
+                self.service = get_llm_service()
                 # Try to load DeepSeek model
                 try:
-                    self.manager.load_model("deepseek-r1-8b")
-                    self.model_name = "deepseek-r1-8b"
-                    self.use_deepseek_model = True
-                    print(" Using local DeepSeek-R1-8B model")
+                    if self.service.load_model("deepseek-r1-8b"):
+                        self.model_name = "deepseek-r1-8b"
+                        self.use_deepseek_model = True
+                        print(" Using local DeepSeek-R1-8B model")
+                    else:
+                        raise RuntimeError("Failed to load model")
                 except Exception as e:
                     print(f"WARNING:  Failed to load local DeepSeek model: {e}")
                     print("   Falling back to default local LLM...")
@@ -36,7 +38,7 @@ class DeepSeekR1Client:
                     self.fallback_to_llm = True
                     self.use_deepseek_model = False
             except Exception as e:
-                print(f"WARNING:  Failed to initialize local LLM manager: {e}")
+                print(f"WARNING:  Failed to initialize LLM service: {e}")
                 self.use_local = False
         
         if not self.use_local and not self.fallback_to_llm:
@@ -88,7 +90,7 @@ class DeepSeekR1Client:
         
         if self.use_deepseek_model:
             # Use local DeepSeek model
-            response_text = self.manager.generate(
+            response_text = self.service.generate(
                 model_name=self.model_name,
                 prompt=prompt,
                 max_tokens=2048,
@@ -149,10 +151,32 @@ class DeepSeekR1Client:
         return prompts.get(user_level, prompts['intermediate'])
     
     def _format_token_for_llm(self, token: Dict) -> str:
-        """Format token data for LLM consumption"""
+        """Format token data for LLM consumption with intelligent truncation"""
+        # Create a shallow copy to avoid modifying original
+        truncated = token.copy()
+        
+        # 1. Truncate Market Data (DataFrame usually converted to dict/list)
+        if 'data' in truncated:
+            data_val = truncated['data']
+            # If it's a list (from to_dict('records')), keep last 5
+            if isinstance(data_val, list) and len(data_val) > 5:
+                truncated['data'] = data_val[-5:]
+            # If it's a dict of columns (from to_dict('list') or 'series'), truncate each list
+            elif isinstance(data_val, dict):
+                first_key = next(iter(data_val))
+                length = len(data_val[first_key]) if isinstance(data_val[first_key], list) else 0
+                if length > 5:
+                    truncated['data'] = {k: v[-5:] for k, v in data_val.items() if isinstance(v, list)}
+
+        # 2. Truncate News Articles
+        if 'articles' in truncated:
+            articles = truncated['articles']
+            if isinstance(articles, list) and len(articles) > 3:
+                truncated['articles'] = articles[:3] # Keep top 3 most relevant
+
         # Convert to TOON format for efficiency
         from .toon_encoder import TOONEncoder
-        return TOONEncoder.encode(token, name=token.get('agent_name', 'data'))
+        return TOONEncoder.encode(truncated, name=truncated.get('agent_name', 'data'))
     
     def _call_api(self, prompt: str = None, messages: List = None) -> Dict:
         """Call DeepSeek API"""

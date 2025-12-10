@@ -26,12 +26,12 @@ class Mem0Manager:
             if use_local_llm and use_vllm_local:
                 # Try to use local LLM wrapper for Mem0 (Loads model into memory)
                 try:
-                    from app.utils.local_llm_wrapper import LocalLLM
+                    from app.services.llm_service import LLMWrapper
                     from app.config.llm_config import LLMConfig
                     
                     # Get chat model for Mem0 (avoid circular import by not using agent_config)
                     chat_model = LLMConfig.get_model_for_use_case("chat")
-                    local_llm = LocalLLM(
+                    local_llm = LLMWrapper(
                         model_name=chat_model,
                         temperature=0.7,
                         max_tokens=512

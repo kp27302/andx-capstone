@@ -2,7 +2,7 @@
 from crewai import Agent, Task, Crew, Process
 from app.config.agent_config import llm
 from app.utils.news_scraper import NewsScraper
-from app.utils.cache import cache_manager
+from app.utils.caching import cache_manager
 from app.utils.monitoring import monitor
 from app.tokens.news_token import NewsAgentToken
 import pandas as pd
@@ -462,13 +462,7 @@ TONE INSTRUCTION:
 - If User Level is ADVANCED: Focus on data, metrics, and specific implications. Be concise.
 - Otherwise: Use standard professional crypto terminology.
 
-SOURCES & ANALYSIS (Data for Frontend - DO NOT MODIFY):
-{f"- {top_articles[0].get('title')[:30]}... | S:{top_articles[0].get('sentiment', {}).get('score', 0):.2f} N:{top_articles[0].get('scores', {}).get('novelty', 0)} L:{top_articles[0].get('scores', {}).get('latest', 0)} Sp:{top_articles[0].get('scores', {}).get('spam', 0)}" if top_articles else "No articles found"}
-{f"- {top_articles[1].get('title')[:30]}... | S:{top_articles[1].get('sentiment', {}).get('score', 0):.2f} N:{top_articles[1].get('scores', {}).get('novelty', 0)} L:{top_articles[1].get('scores', {}).get('latest', 0)} Sp:{top_articles[1].get('scores', {}).get('spam', 0)}" if len(top_articles) > 1 else ""}
-{f"- {top_articles[2].get('title')[:30]}... | S:{top_articles[2].get('sentiment', {}).get('score', 0):.2f} N:{top_articles[2].get('scores', {}).get('novelty', 0)} L:{top_articles[2].get('scores', {}).get('latest', 0)} Sp:{top_articles[2].get('scores', {}).get('spam', 0)}" if len(top_articles) > 2 else ""}
-
 Please provide the response strictly in this format. Do not include any introductory text or conversational filler before the One-Line Summary. Start your response immediately with "1. **One-Line Summary**:"."""
-
 
             # Execute via ChatUtility to ensure clean output and strict formatting
             from app.utils.chat_utility import get_chat_utility
@@ -512,23 +506,34 @@ Please provide the response strictly in this format. Do not include any introduc
                 if not breakdown:
                     breakdown = "   - No specific articles to detail.\n"
 
-                formatted_response = (
+                response = (
                     f"1. **One-Line Summary**: {summary}\n"
                     f"2. **Sentiment Analysis**: {sentiment_text}\n"
                     f"3. **Detailed Breakdown**:\n{breakdown}\n"
                 )
-                
-                # Sources & Analysis (Data block)
-                sources_block = "SOURCES & ANALYSIS:\n"
+            
+            # ALWAYS append the Sources & Analysis block programmatically
+            # This ensures precise data display (Stats, URLs, Scores) that the LLM might hallucinate or omit
+            sources_block = "\nSOURCES & ANALYSIS:\n"
+            if not top_articles:
+                sources_block += "No articles found\n"
+            else:
                 for art in top_articles[:3]:
                      t = art.get('title', '')[:30]
                      s = art.get('sentiment', {}).get('score', 0)
                      n = art.get('scores', {}).get('novelty', 0)
                      l = art.get('scores', {}).get('latest', 0)
                      sp = art.get('scores', {}).get('spam', 0)
-                     sources_block += f"- {t}... | S:{float(s):.2f} N:{n} L:{l} Sp:{sp}\n"
-                
-                response = formatted_response + "\n" + sources_block
+                     url = art.get('url', '#')
+                     sources_block += f"- {t}... | S:{float(s):.2f} N:{n} L:{l} Sp:{sp}\n  Link: {url}\n"
+            
+            response = response + sources_block
+            
+            # DEBUG LOGGING
+            print(f"DEBUG NEWS: Top Articles Count: {len(top_articles)}")
+            print(f"DEBUG NEWS: Sources Block Length: {len(sources_block)}")
+            print(f"DEBUG NEWS: Final Response Length: {len(response)}")
+            print(f"DEBUG NEWS: Sources Block Content: {sources_block[:100]}...")
 
             # Add execution steps (Internal logging only)
             steps = [

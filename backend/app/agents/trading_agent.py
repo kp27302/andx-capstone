@@ -3,11 +3,10 @@ from crewai import Agent, Task, Crew, Process
 from app.config.agent_config import llm
 from app.utils.deepseek_client import DeepSeekR1Client
 from app.utils.monitoring import monitor
-from app.models.risk_manager import RiskManager
-from app.models.position_sizer import PositionSizer
+from app.models.risk_management import RiskManager, PositionSizer
 # from app.models.xgboost_validator import XGBoostValidator
 from app.tokens.trading_token import TradingAgentToken
-from app.strategies import get_strategy_selector
+from app.models.trading_strategies import get_strategy_selector
 import torch
 import numpy as np
 import pandas as pd

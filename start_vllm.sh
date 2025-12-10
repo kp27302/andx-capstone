@@ -16,8 +16,8 @@ echo "Starting vLLM Server..."
     --max-model-len 2048 \
     --served-model-name deepseek-r1-8b \
     --gpu-memory-utilization 0.5 \
-    > vllm_serve.log 2>&1 &
+    > logs/vllm.log 2>&1 &
 
 echo "vLLM Server starting with PID $!"
-echo "Logs: vllm_serve.log"
+echo "Logs: logs/vllm.log"
 echo "Wait ~30s for model loading..."

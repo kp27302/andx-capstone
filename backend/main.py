@@ -15,13 +15,13 @@ from app.agents.news_agent import NewsAgent
 # from app.agents.gru_training_agent import GRUTrainingAgent
 from app.agents.trading_agent import TradingAgent
 # from app.agents.reflection_agent import ReflectionAgent
-from app.agents.learn_chat_agent import LearnChatAgent
+from app.services.learn_chat_mode import LearnChatMode
 from app.utils.task_queue import TaskQueue
 from app.utils.monitoring import monitor
-from app.utils.parquet_storage import ParquetStorage
+
 from app.utils.mem0_manager import Mem0Manager
-from app.utils.live_price_service import live_price_service
-from app.utils.cache import cache_manager
+from app.services.market_data_service import market_data_service as live_price_service
+from app.utils.caching import cache_manager
 from app.config.data_config import DataConfig
 from app.api.price_endpoints import router as price_router
 from contextlib import asynccontextmanager
@@ -129,9 +129,9 @@ news_agent = NewsAgent()
 # gru_training_agent = GRUTrainingAgent()
 trading_agent = TradingAgent()
 # reflection_agent = ReflectionAgent()
-learn_chat_agent = LearnChatAgent()
+learn_chat_mode = LearnChatMode()
 task_queue = TaskQueue()
-parquet_storage = ParquetStorage()
+
 mem0_manager = Mem0Manager()
 
 # Conversation history storage (in-memory)
@@ -443,10 +443,15 @@ async def chat(request: ChatRequest):
                 except Exception as e:
                     print(f"WARNING: Error in onchain agent chat, falling back to direct method: {e}")
                     # Fallback to original method if chat fails
+                    # Fallback to original method if chat fails
+                    # Optimize: Use shorter timeframe for faster response (last 90 days sufficient for stored models)
+                    from datetime import timedelta
+                    start_date_opt = (datetime.now() - timedelta(days=90)).strftime('%Y-%m-%d')
+                    
                     onchain_token = await asyncio.to_thread(
                         onchain_agent.collect_onchain_data,
                         symbol=symbol,
-                        start_date=DataConfig.DATA_START_DATE,
+                        start_date=start_date_opt,
                         end_date=DataConfig.DATA_END_DATE
                     )
                     insights = getattr(onchain_token, 'analytical_insights', {})
@@ -512,7 +517,7 @@ async def chat(request: ChatRequest):
                 # Learn + Chat Agent - educational content
                 try:
                     response_text = await asyncio.to_thread(
-                        learn_chat_agent.chat,
+                        learn_chat_mode.chat,
                         user_message=request.message,
                         context=context_str,
                         symbol=symbol,
@@ -611,7 +616,10 @@ def _parse_agent_response(text: str) -> Dict:
         data_block = parts[1]
         
         citations = []
+        current_citation = None
+        
         # Parse lines like: - Title... | S:0.50 N:8.0 L:9.0 Sp:1.0
+        # And: Link: http://...
         import re
         for line in data_block.split('\n'):
             line = line.strip()
@@ -628,9 +636,9 @@ def _parse_agent_response(text: str) -> Dict:
                         latest_match = re.search(r'L:(\d+\.?\d*)', scores_part)
                         spam_match = re.search(r'Sp:(\d+\.?\d*)', scores_part)
                         
-                        citation = {
+                        current_citation = {
                             "title": title,
-                            "url": f"https://www.google.com/search?q={title.replace(' ', '+')}", # Fallback URL
+                            "url": f"https://www.google.com/search?q={title.replace(' ', '+')}", # Default valid URL
                             "scores": {
                                 "novelty": float(novelty_match.group(1)) if novelty_match else 0,
                                 "latest": float(latest_match.group(1)) if latest_match else 0,
@@ -641,9 +649,17 @@ def _parse_agent_response(text: str) -> Dict:
                                 "label": "Neutral" # Derived in frontend
                             }
                         }
-                        citations.append(citation)
+                        citations.append(current_citation)
                 except Exception as e:
                     print(f"Error parsing citation line: {line} - {e}")
+            
+            elif line.startswith('Link:') and current_citation:
+                try:
+                    url = line.split('Link:', 1)[1].strip()
+                    if url and url != '#' and url.startswith('http'):
+                        current_citation['url'] = url
+                except:
+                    pass
         
         result["text"] = main_text
         result["citations"] = citations
@@ -1404,7 +1420,7 @@ async def list_strategies():
 async def recommend_strategy(symbol: str = "BTC", risk_tolerance: str = "medium"):
     """Get strategy recommendation for current market conditions"""
     try:
-        from app.strategies import get_strategy_selector
+        from app.models.trading_strategies import get_strategy_selector
         
         # Get market data
         token = market_agent.collect_and_process_data(symbol)
@@ -1429,7 +1445,7 @@ async def recommend_strategy(symbol: str = "BTC", risk_tolerance: str = "medium"
 async def get_all_strategy_signals(symbol: str = "BTC"):
     """Get signals from all strategies for comparison"""
     try:
-        from app.strategies import get_strategy_selector
+        from app.models.trading_strategies import get_strategy_selector
         
         # Get market data
         token = market_agent.collect_and_process_data(symbol)
@@ -1455,7 +1471,7 @@ async def get_all_strategy_signals(symbol: str = "BTC"):
 async def get_onchain_metrics(asset: str = "BTC"):
     """Get real on-chain metrics from Ankr RPC"""
     try:
-        from app.utils.ankr_client import get_ankr_client
+        from app.utils.data_clients import get_ankr_client
         
         ankr = get_ankr_client()
         

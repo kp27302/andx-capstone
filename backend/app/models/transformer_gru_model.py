@@ -1,12 +1,15 @@
-"""Transformer + GRU Hybrid Model for cryptocurrency price prediction
+"""Transformer + GRU Hybrid Model for Cryptocurrency Price Prediction
 
-Corrected implementation with:
-- Encoder-decoder architecture with cross-attention
-- Causal masking to prevent future information leakage
-- Unbounded regression output (no sigmoid)
-- Proper LayerNorm placement
-- Multi-step prediction capability
-- Feature fusion with attention
+Designed specifically for the non-stationary and volatile nature of crypto markets.
+This architecture combines the strengths of two paradigms:
+1. **Transformers**: Capture global, long-range dependencies and structural patterns (cycles, support/resistance).
+2. **GRUs (Gated Recurrent Units)**: efficient at modeling short-term temporal dependencies and volatility clustering (momentum).
+
+Key Crypto-Specific Features:
+- **Feature Fusion**: Dynamically weights heterogeneous inputs (On-chain vs. Market vs. Sentiment).
+- **Causal Masking**: Strictly prevents look-ahead bias, critical for valid backtesting.
+- **Cross-Attention**: Allows the decoder to focus on specific historical "events" (shocks/regime changes) relevant to the current prediction.
+- **Unbounded Output**: Regression output suitable for high-variance price assets (no sigmoid saturation).
 """
 import torch
 import torch.nn as nn
@@ -16,7 +19,14 @@ import math
 
 
 class PositionalEncoding(nn.Module):
-    """Positional encoding for Transformer (can be learnable for crypto volatility)"""
+    """
+    Injects information about the relative or absolute position of tokens in the sequence.
+    
+    For Crypto Data:
+    - **Learnable PE**: Recommended for financial time-series. Unlike NLP (fixed relative positions), 
+      market phases (bull/bear) may distort time perception. Learnable embeddings adapt to 
+      irregular volatility cycles better than fixed sinusoidal functions.
+    """
     def __init__(self, d_model: int, max_len: int = 5000, dropout: float = 0.1, learnable: bool = False):
         super(PositionalEncoding, self).__init__()
         self.dropout = nn.Dropout(dropout)
@@ -48,7 +58,15 @@ class PositionalEncoding(nn.Module):
 
 
 class CrossAttention(nn.Module):
-    """Cross-attention between GRU decoder hidden states and Transformer encoder output"""
+    """
+    Cross-Attention Mechanism: The Bridge between Past Context and Future Prediction.
+    
+    Purpose in Crypto:
+    Allows the GRU Decoder (predicting the next price) to dynamically attend to relevant 
+    periods in the Transformer Encoder's history. For example, if the current setup resembles 
+    a historical 'pump', this layer helps the model focus on that specific past event to 
+    inform the next step.
+    """
     def __init__(self, hidden_size: int, d_model: int, nhead: int = 8, dropout: float = 0.1):
         super(CrossAttention, self).__init__()
         self.hidden_size = hidden_size
@@ -156,7 +174,18 @@ class CrossAttention(nn.Module):
 
 
 class FeatureFusion(nn.Module):
-    """Feature fusion with attention for heterogeneous sources (Price, Volume, FGI, etc.)"""
+    """
+    Attention-based Feature Fusion for Heterogeneous Data Sources.
+    
+    Crypto markets are driven by diverse signals:
+    - **Continuous**: Price, Moving Averages (Smooth)
+    - **Bursty**: Volume, Interactions (Spikes)
+    - **Bounded**: RSI, Fear & Greed Index (0-100)
+    - **On-Chain**: Hashrate, Active Addresses (Trend-based)
+    
+    This layer allows the model to learn which feature sets are dominant for the current regime 
+    (e.g., ignoring 'Sentiment' during a purely technical breakout).
+    """
     def __init__(self, input_size: int, d_model: int, dropout: float = 0.1):
         super(FeatureFusion, self).__init__()
         self.input_size = input_size
@@ -194,16 +223,19 @@ class FeatureFusion(nn.Module):
 
 class TransformerGRUHybrid(nn.Module):
     """
-    Corrected Hybrid model matching the paper architecture:
+    Hybrid Encoder-Decoder Architecture for Cryptocurrency Time-Series Forecasting.
     
-    1. Feature Fusion: Attention-based fusion of heterogeneous features
-    2. Transformer Encoder: Causal self-attention with proper normalization
-    3. GRU Decoder: Processes encoder output with cross-attention
-    4. Multi-step prediction: Autoregressive decoding capability
-    
-    Architecture flow:
-    Input → Feature Fusion → Positional Encoding → Transformer Encoder 
-    → GRU Decoder (with cross-attention) → Output (unbounded)
+    Structure:
+    1. **Feature Fusion**: Self-attention over input features to weigh signal importance.
+    2. **Transformer Encoder**: Processes the entire lookback window globally. Captures 
+       "Regimes" (e.g., ranging vs trending) via self-attention mechanisms.
+    3. **GRU Decoder**: Generates the prediction autoregressively. Being a RNN, it is 
+       naturally suited for maintaining a "hidden state" of momentary market momentum.
+    4. **Cross-Attention**: Connects the Decoder's momentum state with the Encoder's 
+       global regime map.
+       
+    This hybrid approach aims to mitigate the "lag" often seen in pure LSTM/GRU models 
+    while preserving the local sequence coherence often lost in pure Transformers.
     """
     
     def __init__(
@@ -409,7 +441,10 @@ class TransformerGRUHybrid(nn.Module):
         device: str = 'cpu'
     ) -> np.ndarray:
         """
-        Multi-step prediction with autoregressive decoding
+        Multi-step prediction via Autoregressive Decoding.
+        
+        WARNING: Error accumulation is significant in crypto markets due to high variance.
+        Predicting t+5 based on predicted t+1...t+4 can lead to divergence.
         
         Args:
             x: Input sequence (batch_size, sequence_length, input_size) or (sequence_length, input_size)

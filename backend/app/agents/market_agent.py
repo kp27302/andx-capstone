@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 import ta
 from app.config.data_config import DataConfig
 from app.config.agent_config import llm
-from app.utils.livecoinwatch_client import LiveCoinWatchClient
-from app.utils.cache import cache_manager
+from app.utils.data_clients import LiveCoinWatchClient
+from app.utils.caching import cache_manager
 from app.utils.data_validator import DataValidator
 from app.utils.monitoring import monitor
 from app.tokens.market_token import MarketAgentToken
@@ -134,7 +134,7 @@ class MarketAgent:
             current_macd = token.indicators['macd'].iloc[-1] if 'macd' in token.indicators else None
             
             # Get backtest signal (addressing user request)
-            from app.tools.backtest_tool import get_trading_signal
+            from app.utils.backtest_tool import get_trading_signal
             import json
             backtest_signal_json = get_trading_signal(symbol, "24h")
             backtest_data = json.loads(backtest_signal_json)

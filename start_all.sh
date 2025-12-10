@@ -10,6 +10,9 @@ echo -e "${BLUE}================================================${NC}"
 echo -e "${BLUE}       🚀 Starting ANDX // XORE System       ${NC}"
 echo -e "${BLUE}================================================${NC}"
 
+# Create logs directory
+mkdir -p logs
+
 # Set Environment Variables
 export HF_HOME='/home/ubuntu/.cache/huggingface'
 export MEM0_API_KEY='m0-oGCuKB2ddCoPfAWo5QvjMJ2TUU8E7egn1tYR43Sd'
@@ -32,7 +35,7 @@ echo -e "${BLUE}[1/6] Cleaning up existing processes...${NC}"
 # Kill Jupyter Lab if running (prevents GPU memory conflicts with vLLM)
 pkill -f "jupyter-lab" || true
 pkill -f "model_daemon.py" || true
-pkill -f "backend_api.py" || true
+pkill -f "api_server.py" || true
 pkill -f "uvicorn" || true
 pkill -f "next-server" || true
 pkill -f "next dev" || true
@@ -43,7 +46,7 @@ sleep 2
 
 # Check vLLM health
 echo -e "${BLUE}[2/6] Starting vLLM Server (DeepSeek)...${NC}"
-bash start_vllm.sh > vllm.log 2>&1 &
+bash start_vllm.sh > logs/vllm.log 2>&1 &
 
 # Wait for vLLM
 echo "   Waiting for vLLM to be ready (this can take up to 3 minutes)..."
@@ -71,7 +74,7 @@ fi
 
 # Install NLTK Data
 echo -e "${BLUE}[3/6] Verifying Dependencies (NLTK)...${NC}"
-python3 download_nltk.py > nltk.log 2>&1
+python3 download_nltk.py > logs/nltk.log 2>&1
 echo -e "${GREEN}   ✅ NLTK data verified.${NC}"
 
 # Start Model Daemon (Llama 2)
@@ -86,7 +89,7 @@ echo -e "${BLUE}[4/6] Skipping Model Daemon (using vLLM for all operations to sa
 # Start Backend API (using backend/main.py for full feature support)
 echo -e "${BLUE}[5/6] Starting Backend API on Port 8000...${NC}"
 cd backend
-python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 > ../backend_api.log 2>&1 &
+python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 > ../logs/backend.log 2>&1 &
 BACKEND_PID=$!
 cd ..
 echo -e "${GREEN}   ✅ Backend API started (PID: $BACKEND_PID)${NC}"
@@ -95,7 +98,7 @@ echo -e "${GREEN}   ✅ Backend API started (PID: $BACKEND_PID)${NC}"
 echo -e "${BLUE}[6/6] Starting Frontend on Port 3000...${NC}"
 cd frontend
 # Use npx next dev to avoid starting backend twice (npm run dev uses concurrently)
-npx next dev -H 0.0.0.0 -p 3000 > ../frontend.log 2>&1 &
+npx next dev -H 0.0.0.0 -p 3000 > ../logs/frontend.log 2>&1 &
 FRONTEND_PID=$!
 cd ..
 echo -e "${GREEN}   ✅ Frontend started (PID: $FRONTEND_PID)${NC}"

@@ -35,6 +35,9 @@ class ChatUtility:
         """
         if context is None:
             context = []
+        elif isinstance(context, str):
+            # If string context is passed, ignore it or wrap it if it's meaningful (but usually it's just history id)
+            context = []
         
         # Format messages for chat
         messages = context + [{"role": "user", "content": message}]

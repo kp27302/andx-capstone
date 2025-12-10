@@ -1,8 +1,8 @@
-"""Learn Chat Agent - Educational crypto assistant"""
+"""Learn Mode Service - Educational crypto assistant"""
 from app.utils.chat_utility import get_chat_utility
 
-class LearnChatAgent:
-    """Agent for educational crypto content"""
+class LearnChatMode:
+    """Service for educational crypto content and learning mode"""
     
     def __init__(self):
         self.chat_util = get_chat_utility()

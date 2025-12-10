@@ -1,13 +1,5 @@
-"""OnChain Agent - Analyzes on-chain data and identifies predictive features"""
-from crewai import Agent, Task, Crew, Process
-from app.config.agent_config import llm
-from app.utils.livecoinwatch_client import LiveCoinWatchClient
-from app.utils.ankr_client import get_ankr_client
-from app.utils.cache import cache_manager
-from app.utils.monitoring import monitor
-from app.tokens.onchain_token import OnChainAgentToken
-import pandas as pd
 import numpy as np
+import pandas as pd
 from scipy.stats import pearsonr
 from datetime import datetime
 from typing import Dict, List
@@ -16,6 +8,12 @@ import torch
 import torch
 from app.models.transformer_gru_model import TransformerGRUHybrid
 from app.config.settings import get_model_path
+from crewai import Agent, Task, Crew, Process
+from app.config.agent_config import llm
+from app.utils.monitoring import monitor
+from app.utils.data_clients import LiveCoinWatchClient, get_ankr_client
+from app.utils.caching import cache_manager
+from app.tokens.onchain_token import OnChainAgentToken
 
 class OnChainAgent:
     """On-chain analytics analyst agent - analyzes features and provides insights for decision making"""
@@ -53,21 +51,40 @@ class OnChainAgent:
             end_date = DataConfig.DATA_END_DATE
         
         # Check cache
+        # Validate dates
+        if isinstance(start_date, str):
+            start_date_str = start_date
+            # Convert to datetime for processing if needed locally, but keeping str for cache key is fine
+            start_date_obj = datetime.strptime(start_date, '%Y-%m-%d')
+        else:
+            start_date_str = start_date.isoformat()
+            start_date_obj = start_date
+
+        if isinstance(end_date, str):
+            end_date_str = end_date
+            # Convert to datetime for processing if needed
+            end_date_obj = datetime.strptime(end_date, '%Y-%m-%d')
+        else:
+            end_date_str = end_date.isoformat()
+            end_date_obj = end_date
+        
+        # Check cache
         cache_key = cache_manager.cache_key(
             self.cache_prefix,
             symbol,
-            start_date.isoformat(),
-            end_date.isoformat()
+            start_date_str,
+            end_date_str
         )
         cached = cache_manager.get(cache_key)
         # Skip cache reconstruction - to_dict() doesn't preserve all data needed
         # if cached:
         #     return OnChainAgentToken(**cached)
         
-        print(f"Fetching on-chain data for {symbol} from {start_date.date()} to {end_date.date()}")
+        print(f"Fetching on-chain data for {symbol} from {start_date_str} to {end_date_str}")
         
-        # Fetch historical data (includes market cap which is on-chain related)
-        df = self.client.get_coin_history_dataframe(symbol, start_date, end_date)
+        # 1. Fetch OHLCV + Market Cap + Volume from free APIs
+        # Note: get_coin_history_dataframe expects datetime objects
+        df = self.client.get_coin_history_dataframe(symbol, start_date_obj, end_date_obj)
         
         if df.empty:
             raise ValueError(f"No on-chain data available for {symbol}")
@@ -413,15 +430,22 @@ class OnChainAgent:
                  input_data = np.hstack((input_data, padding))
             
             # Normalize if scaler available
-            import pickle
+            import joblib
             if scaler_path.exists():
-                with open(scaler_path, 'rb') as f:
-                    scaler = pickle.load(f)
+                try:
+                    # Scalers are saved as a dict {'feature_scaler': ..., 'target_scaler': ...} using joblib
+                    scaler_data = joblib.load(scaler_path)
+                    
+                    if isinstance(scaler_data, dict) and 'feature_scaler' in scaler_data:
+                        scaler = scaler_data['feature_scaler']
+                    else:
+                        scaler = scaler_data # Fallback if it was a raw scaler object
+                        
                     # Handle different scaler types or data shapes if needed
-                    try:
-                        input_data = scaler.transform(input_data)
-                    except:
-                        pass # Proceed with raw data if scaling fails (fallback)
+                    input_data = scaler.transform(input_data)
+                except Exception as e:
+                    print(f"WARNING: Scaling failed: {e}")
+                    pass # Proceed with raw data if scaling fails (fallback)
             
             # Convert to tensor
             x_tensor = input_data.astype(np.float32)
@@ -434,6 +458,19 @@ class OnChainAgent:
                 
             predicted_val = float(prediction_out[0][0]) if len(prediction_out.shape) > 1 else float(prediction_out[0])
             
+            # --- ROBUSTNESS CHECK ---
+            if np.isnan(predicted_val) or np.isinf(predicted_val):
+                print(f"WARNING: Model returned {predicted_val}. Fallback to current close.")
+                predicted_price = float(current_close)
+                # Ensure we don't accidentally treat this as a signal later
+                return {
+                    'predicted_price': predicted_price,
+                    'direction': 'neutral',
+                    'confidence': 0.0,
+                    'model_used': True,
+                    'is_fallback': True
+                }
+
             # Post-process prediction (inverse transform if needed, or interpret relative change)
             # Logic depends on how model was trained. Assuming prediction is Next Close Price for now.
             # If scaler used, specific inverse transform logic needed.
@@ -508,9 +545,12 @@ class OnChainAgent:
         """Chat interface that wraps user message as Task"""
         try:
             # Collect on-chain data first to provide context
+            from datetime import datetime, timedelta
+            start_date_opt = (datetime.now() - timedelta(days=90)).strftime('%Y-%m-%d')
+            
             onchain_token = self.collect_onchain_data(
                 symbol=symbol,
-                start_date=DataConfig.DATA_START_DATE,
+                start_date=start_date_opt,
                 end_date=DataConfig.DATA_END_DATE
             )
             

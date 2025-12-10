@@ -1,6 +1,5 @@
 from .data_config import DataConfig
-from .agent_config import llm
-from .user_levels import USER_LEVELS
+from .agent_config import llm, USER_LEVELS
 from .skills_config import (
     SkillsConfig,
     get_skills_config,

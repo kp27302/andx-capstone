@@ -470,3 +470,12 @@ def _compare_assets(results: dict) -> dict:
         "recommendation": f"Focus on {better_asset}" if better_asset != "EQUAL" else "Diversify between BTC and ETH"
     }
 
+
+class BacktestTool:
+    """
+    Tool for backtesting trading strategies.
+    Wraps the functional backtest implementation.
+    """
+    def run(self, asset: str, timeframe: str = "24h", days: int = 7) -> str:
+        return _run_backtest(asset, timeframe, days)
+
