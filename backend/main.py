@@ -1185,7 +1185,7 @@ async def get_agent_data_stats():
 async def get_learning_topics(user_level: str = "intermediate"):
     """Get available learning topics"""
     try:
-        topics = learn_chat_agent.get_available_topics(user_level)
+        topics = learn_chat_mode.get_available_topics(user_level)
         return {
             "status": "success",
             "user_level": user_level,
@@ -1204,14 +1204,14 @@ async def generate_learning_content(request: LearnGenerateRequest):
     """Generate flashcards and quiz for a topic using configured Chat LLM"""
     try:
         # Generate flashcards (5 cards)
-        flashcards_result = learn_chat_agent.generate_flashcards(
+        flashcards_result = learn_chat_mode.generate_flashcards(
             topic=request.topic,
             user_level=request.user_level,
             count=5
         )
         
         # Generate quiz (5 questions)
-        quiz_result = learn_chat_agent.generate_quiz(
+        quiz_result = learn_chat_mode.generate_quiz(
             topic=request.topic,
             user_level=request.user_level,
             question_count=5
@@ -1265,7 +1265,7 @@ async def generate_flashcards(request: FlashcardRequest):
         from app.services.xp_service import XPService
         
         user_id = request.user_id or "default"
-        flashcards = learn_chat_agent.generate_flashcards(
+        flashcards = learn_chat_mode.generate_flashcards(
             topic=request.topic,
             user_level=request.user_level,
             count=request.count
@@ -1297,7 +1297,7 @@ async def complete_flashcards(topic: str, count: int = 1, user_id: str = "defaul
 async def generate_quiz(request: QuizRequest):
     """Generate a quiz for a topic"""
     try:
-        quiz = learn_chat_agent.generate_quiz(
+        quiz = learn_chat_mode.generate_quiz(
             topic=request.topic,
             user_level=request.user_level,
             question_count=request.question_count
@@ -1317,7 +1317,7 @@ async def submit_quiz(request: QuizSubmitRequest):
         user_id = request.user_id or "default"
         
         # Grade the quiz
-        results = learn_chat_agent.grade_quiz(
+        results = learn_chat_mode.grade_quiz(
             quiz_id="",
             answers=request.answers,
             quiz_data=request.quiz_data
@@ -1354,7 +1354,7 @@ async def submit_quiz(request: QuizSubmitRequest):
 async def get_learning_progress(user_id: str = "default"):
     """Get user's learning progress"""
     try:
-        progress = learn_chat_agent.get_learning_progress(user_id)
+        progress = learn_chat_mode.get_learning_progress(user_id)
         return {
             "status": "success",
             "progress": progress

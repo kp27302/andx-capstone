@@ -571,35 +571,37 @@ export default function Home() {
                   </p>
 
                   <div className="grid gap-3">
-                    {quizQuestions[currentQuizIndex]?.options?.map((option: string, idx: number) => {
-                      const currentQ = quizQuestions[currentQuizIndex]
-                      const isSelected = currentQ.userAnswer === option
-                      const isCorrect = option === currentQ.correct_answer
-                      const showResult = currentQ.userAnswer !== undefined
+                    {Object.entries(quizQuestions[currentQuizIndex]?.options || {})
+                      .sort(([a], [b]) => a.localeCompare(b))
+                      .map(([key, option], idx) => {
+                        const currentQ = quizQuestions[currentQuizIndex]
+                        const isSelected = currentQ.userAnswer === key // Compare keys
+                        const isCorrect = key === currentQ.correct_answer
+                        const showResult = currentQ.userAnswer !== undefined
 
-                      return (
-                        <button
-                          key={idx}
-                          onClick={() => !showResult && answerQuiz(option)}
-                          disabled={showResult}
-                          className={`w-full px-6 py-4 rounded-xl text-left transition-all ${showResult
-                            ? isCorrect
-                              ? 'bg-green-500/20 border-green-500/50 text-green-400'
-                              : isSelected
-                                ? 'bg-red-500/20 border-red-500/50 text-red-400'
-                                : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                            : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]'
-                            } border`}
-                        >
-                          <span className="font-mono text-xs mr-3 text-[var(--accent-tertiary)]">
-                            {String.fromCharCode(65 + idx)}.
-                          </span>
-                          {option}
-                          {showResult && isCorrect && <CheckCircle size={18} className="inline ml-2" />}
-                          {showResult && isSelected && !isCorrect && <XCircle size={18} className="inline ml-2" />}
-                        </button>
-                      )
-                    })}
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => !showResult && answerQuiz(key)} // Pass key
+                            disabled={showResult}
+                            className={`w-full px-6 py-4 rounded-xl text-left transition-all ${showResult
+                              ? isCorrect
+                                ? 'bg-green-500/20 border-green-500/50 text-green-400'
+                                : isSelected
+                                  ? 'bg-red-500/20 border-red-500/50 text-red-400'
+                                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                              : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]'
+                              } border`}
+                          >
+                            <span className="font-mono text-xs mr-3 text-[var(--accent-tertiary)]">
+                              {key}.
+                            </span>
+                            {option}
+                            {showResult && isCorrect && <CheckCircle size={18} className="inline ml-2" />}
+                            {showResult && isSelected && !isCorrect && <XCircle size={18} className="inline ml-2" />}
+                          </button>
+                        )
+                      })}
                   </div>
                 </div>
 

@@ -30,6 +30,7 @@ os.environ['OPENAI_API_KEY'] = 'EMPTY'
 from app.agents.market_agent import MarketAgent
 from app.agents.news_agent import NewsAgent
 from app.agents.onchain_agent import OnChainAgent
+from app.agents.trading_agent import TradingAgent
 
 app = FastAPI(title="Crypto Market Agent API", version="1.0")
 
@@ -46,13 +47,20 @@ app.add_middleware(
 agent = None
 news_agent = None
 onchain_agent = None
+trading_agent = None
 try:
+    agent = MarketAgent()
+    print("✅ MarketAgent initialized successfully!")
+    news_agent = NewsAgent()
+    print("✅ NewsAgent initialized successfully!")
     agent = MarketAgent()
     print("✅ MarketAgent initialized successfully!")
     news_agent = NewsAgent()
     print("✅ NewsAgent initialized successfully!")
     onchain_agent = OnChainAgent()
     print("✅ OnChainAgent initialized successfully!")
+    trading_agent = TradingAgent()
+    print("✅ TradingAgent initialized successfully!")
 except Exception as e:
     print(f"⚠️  Error initializing Agents: {e}")
     import traceback
@@ -263,11 +271,26 @@ async def chat_with_agent(message: ChatMessage):
                     raw_response = await asyncio.to_thread(agent.chat, full_message, symbol=target_symbol)
                 
             elif message.agent_type == "trading":
-                yield f"data: {json.dumps({'type': 'status', 'content': f'📈 Analyzing technical indicators for {target_symbol}...'})}\n\n"
-                await asyncio.sleep(0.1)
-                context_prompt += "Role: Trading Agent. Focus on technical analysis, risk management, entry/exit strategies, and portfolio allocation. Be objective."
-                full_message = f"{context_prompt}\n\nUser Query: {message.message}{suggestion_instruction}"
-                raw_response = await asyncio.to_thread(agent.chat, full_message, symbol=target_symbol)
+                if trading_agent:
+                    yield f"data: {json.dumps({'type': 'status', 'content': f'📈 Analyzing technical indicators for {target_symbol}...'})}\n\n"
+                    await asyncio.sleep(0.1)
+                    full_message = f"{message.message}{suggestion_instruction}"
+                    
+                    # Run blocking chat in thread
+                    raw_response = await asyncio.to_thread(
+                        trading_agent.chat,
+                        full_message,
+                        symbol=target_symbol,
+                        user_level=message.user_level
+                    )
+                    
+                    market_data = None # Trading agent incorporates data into response
+                else:
+                    yield f"data: {json.dumps({'type': 'status', 'content': '⚠️ Trading Agent not initialized, falling back to Market Agent...'})}\n\n"
+                    await asyncio.sleep(0.1)
+                    context_prompt += "Role: Trading Agent. Focus on technical analysis, risk management, entry/exit strategies, and portfolio allocation. Be objective."
+                    full_message = f"{context_prompt}\n\nUser Query: {message.message}{suggestion_instruction}"
+                    raw_response = await asyncio.to_thread(agent.chat, full_message, symbol=target_symbol)
                 
             else: # Market (default)
                 yield f"data: {json.dumps({'type': 'status', 'content': f'🤖 Processing request for {target_symbol}...'})}\n\n"

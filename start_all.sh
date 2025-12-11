@@ -20,9 +20,12 @@ export OPENAI_BASE_URL='http://localhost:8001/v1'
 export OPENAI_API_KEY='EMPTY'
 export AGENT_LLM_MODEL='deepseek-r1-8b'
 export CHAT_LLM_MODEL='llama2-7b-chat'
-export USE_MODEL_DAEMON='true'
-export USE_VLLM='true' # Enable local vLLM loading
-export MODEL_DAEMON_PORT=8002 # Llama 2 Daemon on 8002
+export USE_MODEL_DAEMON='false' # Disable daemon
+export USE_VLLM='false' # Disable IN-PROCESS vLLM
+export USE_LOCAL_LLM='false' # Force use of OpenAI API client
+export OPENAI_API_BASE='http://localhost:8001/v1' # Point to vLLM
+export LLM_MODEL='deepseek-r1-8b' # Match the name served by vLLM
+export MODEL_DAEMON_PORT=8002
 
 # OpenAI Compatibility for CrewAI/LiteLLM
 export OPENAI_API_BASE='http://127.0.0.1:8001/v1'
@@ -42,6 +45,24 @@ pkill -f "next dev" || true
 # Stop vLLM if we are restarting to ensure clean state
 echo -e "${BLUE}Stopping existing vLLM...${NC}"
 pkill -f "vllm serve" || true
+# Robust port cleanup function
+cleanup_port() {
+    local port=$1
+    local name=$2
+    echo "Checking port $port ($name)..."
+    while fuser $port/tcp >/dev/null 2>&1; do
+         echo "   Killing process on port $port..."
+         fuser -k -9 $port/tcp
+         sleep 1
+    done
+    echo "   ✅ Port $port is free."
+}
+
+# Clean ports aggressively
+cleanup_port 3000 "Frontend"
+cleanup_port 8000 "Backend"
+cleanup_port 8001 "vLLM"
+cleanup_port 8002 "Daemon"
 sleep 2
 
 # Check vLLM health
@@ -80,7 +101,7 @@ echo -e "${GREEN}   ✅ NLTK data verified.${NC}"
 # Start Model Daemon (Llama 2)
 # echo -e "${BLUE}[4/6] Starting Model Daemon (Llama 2) on Port 8002...${NC}"
 # cd backend
-# python3 -m app.services.model_daemon > ../daemon.log 2>&1 &
+# python3 -m app.services.model_daemon > ../logs/daemon.log 2>&1 &
 # DAEMON_PID=$!
 # cd ..
 # echo -e "${GREEN}   ✅ Model Daemon started (PID: $DAEMON_PID)${NC}"

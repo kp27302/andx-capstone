@@ -1,15 +1,15 @@
 {
   "user_id": "Intermediate",
-  "level": 5,
-  "current_xp": 430,
-  "total_xp": 1430,
-  "questions_asked": 70,
+  "level": 6,
+  "current_xp": 420,
+  "total_xp": 1920,
+  "questions_asked": 85,
   "agent_usage": {
-    "market_agent": 14,
-    "news_agent": 10,
-    "onchain_agent": 10,
-    "trading_agent": 3,
-    "general_chat": 1,
+    "market_agent": 16,
+    "news_agent": 13,
+    "onchain_agent": 12,
+    "trading_agent": 9,
+    "general_chat": 3,
     "learn_agent": 0,
     "general": 8,
     "news": 10,
@@ -35,7 +35,11 @@
     "Latest News about Ethereum",
     "Test 3001",
     "Latest News about BTC",
-    "Trading Strategy for BTC "
+    "Trading Strategy for BTC ",
+    "Latest onBTC",
+    "Strategy for BTC",
+    "Latest about BTC",
+    "Strategy for ETH"
   ],
   "tasks_completed": [],
   "flashcards_viewed": 0,
@@ -45,5 +49,5 @@
   "learning_streak_days": 0,
   "last_learning_date": null,
   "created_at": "2025-12-01T19:27:24.093293",
-  "last_updated": "2025-12-10T04:23:01.981772"
+  "last_updated": "2025-12-11T02:35:45.629809"
 }
