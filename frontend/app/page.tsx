@@ -106,7 +106,7 @@ export default function Home() {
   useEffect(() => {
     const fetchXpData = async () => {
       try {
-        const response = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/xp/progress`)
+        const response = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/xp/progress`)
         if (response.data) {
           setXpData({
             level: response.data.level || 1,
@@ -136,13 +136,13 @@ export default function Home() {
   const checkSystemStatus = async () => {
     try {
       setInitStatus('Connecting to Neural Network...')
-      const health = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/health`)
+      const health = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || ''}/health`)
 
       if (health.data.status === 'healthy') {
         setInitStatus('System Operational')
 
         // Fetch market data in background without blocking
-        axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/market_status`)
+        axios.get(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/market_status`)
           .then(response => {
             if (response.data) {
               setMarketData({
@@ -194,7 +194,7 @@ export default function Home() {
     try {
       // Fetch flashcards and quiz from backend (uses Llama 2 via vLLM)
       const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/learn/generate`,
+        `${process.env.NEXT_PUBLIC_API_URL || ''}/api/learn/generate`,
         { topic, user_level: userLevel }
       )
 
@@ -264,7 +264,7 @@ export default function Home() {
       } else {
         setLearningMode('results')
         // Award XP
-        axios.post(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/learn/complete`, {
+        axios.post(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/learn/complete`, {
           topic: learningTopic,
           flashcards_viewed: flashcards.length,
           quiz_score: ((quizScore + (isCorrect ? 1 : 0)) / quizQuestions.length) * 100

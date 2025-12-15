@@ -45,6 +45,7 @@ pkill -f "next dev" || true
 # Stop vLLM if we are restarting to ensure clean state
 echo -e "${BLUE}Stopping existing vLLM...${NC}"
 pkill -f "vllm serve" || true
+pkill -f "VLLM::EngineCore" || true
 # Robust port cleanup function
 cleanup_port() {
     local port=$1
@@ -67,7 +68,7 @@ sleep 2
 
 # Check vLLM health
 echo -e "${BLUE}[2/6] Starting vLLM Server (DeepSeek)...${NC}"
-bash start_vllm.sh > logs/vllm.log 2>&1 &
+bash start_vllm.sh &
 
 # Wait for vLLM
 echo "   Waiting for vLLM to be ready (this can take up to 3 minutes)..."

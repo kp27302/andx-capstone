@@ -5,6 +5,7 @@ mkdir -p $HF_HOME
 
 # Kill existing processes
 pkill -f "vllm serve" || true
+pkill -f "VLLM::EngineCore" || true
 
 # Force disable V1 engine (experimental)
 export VLLM_USE_V1=0
